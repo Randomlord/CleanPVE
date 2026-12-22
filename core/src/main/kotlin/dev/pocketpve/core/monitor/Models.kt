@@ -46,18 +46,41 @@ data class ServiceMonitor(
 )
 
 @Serializable
+data class CustomWebLink(
+    val guestId: String,
+    val name: String,
+    val url: String,
+)
+
+@Serializable
 data class MonitorConfig(
     val rules: List<AlertRule> = AlertRule.defaults(),
     val monitors: List<ServiceMonitor> = emptyList(),
     val dockerUrl: String = "",
     val dockerToken: String = "",
+    val dockerEndpoints: Map<String, String> = emptyMap(),
     val webhookKind: String = "none",
     val webhookUrl: String = "",
     val backupStaleDays: Int = 7,
+    val backupStorage: String = "",
     val backgroundAlerts: Boolean = true,
     val notificationsEnabled: Boolean = true,
+    val customLinks: List<CustomWebLink> = emptyList(),
+    val hiddenLinks: List<String> = emptyList(),
 ) {
     fun rule(kind: String): AlertRule? = rules.firstOrNull { it.kind == kind }
+
+    fun dockerUrlFor(guestId: String, node: String): String {
+        dockerEndpoints[guestId]?.takeIf { it.isNotBlank() }?.let { return it }
+        dockerEndpoints[node]?.takeIf { it.isNotBlank() }?.let { return it }
+        return dockerUrl
+    }
+
+    fun hiddenFor(guestId: String): Set<String> =
+        hiddenLinks.mapNotNull { entry ->
+            val split = entry.split('|', limit = 2)
+            if (split.size == 2 && split[0] == guestId) split[1] else null
+        }.toSet()
 }
 
 @Serializable

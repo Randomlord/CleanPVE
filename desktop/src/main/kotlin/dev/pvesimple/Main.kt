@@ -1,10 +1,9 @@
 package dev.pvesimple
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -42,22 +40,24 @@ import dev.pocketpve.core.api.ProxmoxClient
 import dev.pocketpve.core.model.ClusterSnapshot
 import dev.pocketpve.core.model.Guest
 import dev.pocketpve.core.model.PowerAction
-import dev.pocketpve.core.model.RrdPoint
-import dev.pocketpve.core.model.availableActions
-import dev.pocketpve.core.model.formatBytes
-import dev.pocketpve.core.model.formatPercent
+import dev.pocketpve.core.model.TaskInfo
 import dev.pocketpve.core.model.parseEndpoint
+import dev.pocketpve.core.model.pickBackupStorage
+import dev.pocketpve.core.model.pickGuestIp
 import dev.pocketpve.core.model.qualifiedUser
 import dev.pocketpve.core.monitor.AlertEngine
+import dev.pocketpve.core.monitor.CustomWebLink
+import dev.pocketpve.core.monitor.DiscoveredWebUi
+import dev.pocketpve.core.monitor.DockerProbe
 import dev.pocketpve.core.monitor.FileMonitorStore
 import dev.pocketpve.core.monitor.MonitorConfig
 import dev.pocketpve.core.monitor.MonitorPoller
 import dev.pocketpve.core.monitor.MonitorState
 import dev.pocketpve.core.monitor.SERVICE_PRESETS
 import dev.pocketpve.core.monitor.ServiceMonitor
+import dev.pocketpve.core.monitor.WebUiProbe
 import dev.pocketpve.core.monitor.Webhooks
-import dev.pocketpve.core.monitor.backupAgeDays
-import dev.pocketpve.core.monitor.latestBackupByGuest
+import dev.pocketpve.core.monitor.mergeWebUis
 import dev.pocketpve.core.tls.findUnpinned
 import dev.pocketpve.core.tls.pinnedClient
 import dev.pocketpve.core.tls.subjectLabel
@@ -73,18 +73,8 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
-private val Bg = Color(0xFF0A0A0A)
-private val Surface = Color(0xFF161616)
-private val Field = Color(0xFF1C1C1C)
-private val Line = Color(0xFF2A2A2A)
-private val TextMain = Color(0xFFF3F3F3)
-private val Muted = Color(0xFFA3A3A3)
-private val Danger = Color(0xFFF07178)
-private val Ok = Color(0xFF8FDBB0)
-private val Warn = Color(0xFFE6C37A)
-
 @Serializable
-private data class DesktopProfile(
+internal data class DesktopProfile(
     val host: String = "",
     val port: Int = 8006,
     val mode: String = "token",
@@ -94,18 +84,23 @@ private data class DesktopProfile(
     val caPem: String? = null,
 )
 
-private class DesktopSession(
+internal class DesktopSession(
     val profile: DesktopProfile,
     val client: ProxmoxClient,
 )
 
+private val demo = System.getenv("CLEANPVE_DEMO") == "1"
+private val demoPhone = System.getenv("CLEANPVE_DEMO_PHONE") == "1"
+private val demoPage = System.getenv("CLEANPVE_DEMO_PAGE") ?: "Cluster"
+
 fun main() = application {
-    val state = rememberWindowState(width = 1280.dp, height = 840.dp)
+    val phone = demo && demoPhone
+    val state = rememberWindowState(width = if (phone) 412.dp else 1280.dp, height = if (phone) 860.dp else 840.dp)
     Window(onCloseRequest = ::exitApplication, title = "CleanPVE", state = state) {
         MaterialTheme(
             colorScheme = darkColorScheme(background = Bg, surface = Surface, primary = TextMain, onPrimary = Bg, onBackground = TextMain, onSurface = TextMain),
         ) {
-            PveSimpleApp()
+            if (phone) PhonePreview() else PveSimpleApp()
         }
     }
 }
@@ -116,15 +111,41 @@ private fun PveSimpleApp() {
     val store = remember { DesktopFiles(dir) }
     val monitorStore = remember { FileMonitorStore(File(dir, "monitor")) }
     var session by remember { mutableStateOf<DesktopSession?>(null) }
-    var page by remember { mutableStateOf("Overview") }
-    var cluster by remember { mutableStateOf<ClusterSnapshot?>(null) }
-    var monitor by remember { mutableStateOf(monitorStore.loadState()) }
-    var health by remember { mutableStateOf<dev.pocketpve.core.monitor.HealthSnapshot?>(null) }
+    var page by remember { mutableStateOf(if (demo) demoPage else "Cluster") }
+    var cluster by remember { mutableStateOf(if (demo) DemoData.snapshot else null) }
+    var monitor by remember { mutableStateOf(if (demo) DemoData.monitor else monitorStore.loadState()) }
+    var health by remember { mutableStateOf(if (demo) DemoData.health else null) }
     var config by remember { mutableStateOf(monitorStore.loadConfig()) }
     var error by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<Guest?>(null) }
-    var graph by remember { mutableStateOf<List<RrdPoint>>(emptyList()) }
+    var extras by remember { mutableStateOf(if (demo) demoExtras() else emptyMap()) }
+    var tasks by remember { mutableStateOf(if (demo) DemoData.tasks else emptyList()) }
+    var shell by remember { mutableStateOf<DesktopShell?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun discover(snap: ClusterSnapshot, current: DesktopSession?) {
+        if (demo || current == null) return
+        scope.launch {
+            val next = extras.toMutableMap()
+            snap.guests.filter { it.status == "running" && !it.template }.forEach { guest ->
+                val ips = withContext(Dispatchers.IO) {
+                    runCatching { current.client.guestIps(guest.node, guest.kind.api, guest.vmid) }.getOrDefault(emptyList())
+                }
+                val ip = pickGuestIp(ips)
+                val custom = config.customLinks.filter { it.guestId == guest.id }.map {
+                    DiscoveredWebUi(it.name, it.url, 0, true, custom = true)
+                }
+                val web = if (ip == null) custom else withContext(Dispatchers.IO) {
+                    mergeWebUis(WebUiProbe.discover(ip), custom, config.hiddenFor(guest.id))
+                }
+                val dockerUrl = config.dockerUrlFor(guest.id, guest.node)
+                val docker = if (dockerUrl.isBlank()) emptyList() else withContext(Dispatchers.IO) {
+                    runCatching { DockerProbe.fetch(dockerUrl, config.dockerToken) }.getOrDefault(emptyList())
+                }
+                next[guest.id] = ServiceExtras(ip, web, docker, next[guest.id]?.backupStatus)
+            }
+            extras = next
+        }
+    }
 
     fun refresh() {
         val current = session ?: return
@@ -136,6 +157,7 @@ private fun PveSimpleApp() {
                 monitor = outcome.state
                 health = outcome.snapshot
                 monitorStore.saveState(outcome.state)
+                tasks = withContext(Dispatchers.IO) { runCatching { current.client.clusterTasks(40) }.getOrDefault(emptyList()) }
                 outcome.opened.filter { !it.muted }.forEach { DesktopAlerts.notify(it.title, it.detail) }
                 outcome.recovered.filter { !it.muted }.forEach { DesktopAlerts.notify("Recovered: ${it.title}", it.detail) }
                 outcome.opened.forEach { alert ->
@@ -143,14 +165,16 @@ private fun PveSimpleApp() {
                         withContext(Dispatchers.IO) { runCatching { OkHttpClient().newCall(request).execute().close() } }
                     }
                 }
-                error = null
+                error = outcome.snapshot.problems.firstOrNull { it.startsWith("Tasks:") }
+                discover(snap, current)
             } catch (failure: Exception) {
                 error = failure.message
             }
         }
     }
 
-    LaunchedEffect(session) {
+    LaunchedEffect(session, demo) {
+        if (demo) return@LaunchedEffect
         if (session == null) return@LaunchedEffect
         DesktopAlerts.installTray()
         while (true) {
@@ -159,7 +183,7 @@ private fun PveSimpleApp() {
         }
     }
 
-    if (session == null) {
+    if (!demo && session == null) {
         ConnectPane(store) { session = it }
         return
     }
@@ -167,9 +191,9 @@ private fun PveSimpleApp() {
     Row(Modifier.fillMaxSize().background(Bg)) {
         Column(Modifier.width(220.dp).fillMaxHeight().background(Surface).padding(16.dp)) {
             Text("CleanPVE", color = TextMain, fontSize = 20.sp)
-            Text(session!!.profile.host, color = Muted, fontSize = 12.sp)
+            Text(if (demo) "demo cluster" else session!!.profile.host, color = Muted, fontSize = 12.sp)
             Spacer(Modifier.height(18.dp))
-            listOf("Overview", "Guests", "Alerts", "Services", "Storage", "Settings").forEach { item ->
+            listOf("Cluster", "Services", "Storage", "Alerts", "Settings").forEach { item ->
                 val on = page == item
                 Text(
                     item,
@@ -179,46 +203,102 @@ private fun PveSimpleApp() {
                 Spacer(Modifier.height(4.dp))
             }
             Spacer(Modifier.weight(1f))
-            Text("Sign out", color = Muted, modifier = Modifier.clickable { session = null }.padding(8.dp))
+            if (!demo) Text("Sign out", color = Muted, modifier = Modifier.clickable { session = null }.padding(8.dp))
         }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(24.dp)) {
             error?.let { Text(it, color = Danger, modifier = Modifier.padding(bottom = 12.dp)) }
-            when (page) {
-                "Overview" -> Overview(cluster)
-                "Guests" -> Guests(cluster, selected, graph, onSelect = { guest ->
-                    selected = guest
-                    scope.launch {
-                        graph = withContext(Dispatchers.IO) {
-                            runCatching { session!!.client.guestRrd(guest.node, guest.kind.api, guest.vmid, "hour") }.getOrDefault(emptyList())
-                        }
-                    }
-                }, onAction = { guest, action ->
-                    scope.launch {
-                        runCatching {
-                            withContext(Dispatchers.IO) { session!!.client.guestAction(guest.node, guest.kind.api, guest.vmid, action.api) }
-                        }.onFailure { error = it.message }
-                        refresh()
-                    }
-                })
-                "Alerts" -> Alerts(monitor, config, onAck = { id ->
-                    monitor = AlertEngine.acknowledge(monitor, id)
-                    monitorStore.saveState(monitor)
-                }, onSnooze = { id ->
-                    monitor = AlertEngine.snooze(monitor, id, System.currentTimeMillis() + 3_600_000)
-                    monitorStore.saveState(monitor)
-                }, onConfig = {
-                    config = it
-                    monitorStore.saveConfig(it)
-                })
-                "Services" -> Services(config, monitor, onConfig = {
-                    config = it
-                    monitorStore.saveConfig(it)
-                })
-                "Storage" -> Storage(health, config)
-                "Settings" -> SettingsPane(session!!.profile, config, onConfig = {
-                    config = it
-                    monitorStore.saveConfig(it)
-                })
+            shell?.let { live ->
+                ShellPane(live) {
+                    live.close()
+                    shell = null
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            Crossfade(page, label = "page") { current ->
+                Column {
+                when (current) {
+                    "Cluster" -> ClusterPane(cluster, monitor.alerts, tasks)
+                    "Services" -> ServicesPane(
+                        cluster = cluster,
+                        extras = extras,
+                        onAction = { guest, action ->
+                            if (demo) return@ServicesPane
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { session!!.client.guestAction(guest.node, guest.kind.api, guest.vmid, action.api) }
+                                }.onFailure { error = it.message }
+                                refresh()
+                            }
+                        },
+                        onBackup = { guest ->
+                            if (demo) {
+                                extras = extras + (guest.id to (extras[guest.id] ?: ServiceExtras()).copy(backupStatus = "Backup queued · snapshot · zstd"))
+                                return@ServicesPane
+                            }
+                            scope.launch {
+                                val snap = cluster ?: return@launch
+                                val storage = pickBackupStorage(snap.storage, guest.node, config.backupStorage)
+                                if (storage == null) {
+                                    error = "No backup-capable storage on ${guest.node}."
+                                    return@launch
+                                }
+                                extras = extras + (guest.id to (extras[guest.id] ?: ServiceExtras()).copy(backupStatus = "Starting backup to ${storage.name}…"))
+                                runCatching {
+                                    val upid = withContext(Dispatchers.IO) { session!!.client.backupGuest(guest.node, guest.vmid, storage.name) }
+                                    extras = extras + (guest.id to (extras[guest.id] ?: ServiceExtras()).copy(backupStatus = "Backup running · $upid"))
+                                    repeat(40) {
+                                        delay(1500)
+                                        val state = withContext(Dispatchers.IO) { session!!.client.taskStatus(guest.node, upid) }
+                                        if (!state.running) {
+                                            extras = extras + (guest.id to (extras[guest.id] ?: ServiceExtras()).copy(backupStatus = if (state.success) "Backup finished" else "Backup failed: ${state.exitStatus}"))
+                                            return@runCatching
+                                        }
+                                    }
+                                }.onFailure { error = it.message }
+                            }
+                        },
+                        onShell = { guest ->
+                            if (demo) {
+                                extras = extras + (guest.id to (extras[guest.id] ?: ServiceExtras()).copy(backupStatus = "Shell opens against a live node."))
+                                return@ServicesPane
+                            }
+                            val live = DesktopShell(session!!.client, guest)
+                            live.connect(scope)
+                            shell = live
+                        },
+                        onAddLink = { guest, name, url ->
+                            config = config.copy(customLinks = config.customLinks + CustomWebLink(guest.id, name, url))
+                            if (!demo) monitorStore.saveConfig(config)
+                            extras = extras + (guest.id to (extras[guest.id] ?: ServiceExtras()).copy(web = (extras[guest.id]?.web.orEmpty() + DiscoveredWebUi(name, url, 0, true, true))))
+                        },
+                        onHideLink = { guest, url ->
+                            config = config.copy(hiddenLinks = config.hiddenLinks + "${guest.id}|$url")
+                            if (!demo) monitorStore.saveConfig(config)
+                            extras = extras + (guest.id to (extras[guest.id] ?: ServiceExtras()).copy(web = extras[guest.id]?.web.orEmpty().filter { it.url != url }))
+                        },
+                    )
+                    "Storage" -> StoragePane(cluster, health, config)
+                    "Alerts" -> AlertsPane(monitor, config, tasks, onAck = { id ->
+                        monitor = AlertEngine.acknowledge(monitor, id)
+                        if (!demo) monitorStore.saveState(monitor)
+                    }, onSnooze = { id ->
+                        monitor = AlertEngine.snooze(monitor, id, System.currentTimeMillis() + 3_600_000)
+                        if (!demo) monitorStore.saveState(monitor)
+                    }, onConfig = {
+                        config = it
+                        if (!demo) monitorStore.saveConfig(it)
+                    })
+                    "Settings" -> SettingsPane(
+                        profile = if (demo) DesktopProfile(host = "192.168.4.41", identity = "cleanpve@pam!desktop") else session!!.profile,
+                        cluster = cluster,
+                        config = config,
+                        onConfig = {
+                            config = it
+                            if (!demo) monitorStore.saveConfig(it)
+                        },
+                    )
+                }
+                }
             }
         }
     }
@@ -313,79 +393,10 @@ private fun ConnectPane(store: DesktopFiles, onReady: (DesktopSession) -> Unit) 
 }
 
 @Composable
-private fun Overview(cluster: ClusterSnapshot?) {
-    Text("Overview", color = TextMain, fontSize = 28.sp)
-    if (cluster == null) {
-        Text("Loading cluster…", color = Muted)
-        return
-    }
-    Text(cluster.info.name ?: "Cluster", color = Muted)
-    Spacer(Modifier.height(12.dp))
-    cluster.nodes.forEach { node ->
-        Card {
-            Text(node.name, color = TextMain, fontSize = 18.sp)
-            Text("${if (node.online) "online" else "offline"} · CPU ${formatPercent(node.cpu)} · RAM ${formatBytes(node.mem)} / ${formatBytes(node.maxMem)} · disk ${formatBytes(node.disk)}", color = Muted)
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-    val running = cluster.guests.count { it.status == "running" }
-    Text("$running of ${cluster.guests.size} guests running", color = Muted, modifier = Modifier.padding(top = 8.dp))
-}
-
-@Composable
-private fun Guests(
-    cluster: ClusterSnapshot?,
-    selected: Guest?,
-    graph: List<RrdPoint>,
-    onSelect: (Guest) -> Unit,
-    onAction: (Guest, PowerAction) -> Unit,
-) {
-    var confirm by remember { mutableStateOf<Pair<Guest, PowerAction>?>(null) }
-    var typed by remember { mutableStateOf("") }
-    Text("Guests", color = TextMain, fontSize = 28.sp)
-    cluster?.guests?.forEach { guest ->
-        Card(Modifier.clickable { onSelect(guest) }) {
-            Text("${guest.displayName}  ·  ${guest.kind.label} ${guest.vmid}", color = TextMain)
-            Text("${guest.node} · ${guest.status} · CPU ${formatPercent(guest.cpu)} · RAM ${formatBytes(guest.mem)}", color = Muted)
-            if (selected?.id == guest.id) {
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    availableActions(guest).forEach { action ->
-                        Chip(action.label, action == PowerAction.START || action == PowerAction.RESUME) {
-                            if (action.destructive) {
-                                typed = ""
-                                confirm = guest to action
-                            } else onAction(guest, action)
-                        }
-                    }
-                }
-                val points = graph.mapNotNull { point -> point.cpu?.let { point.time to it * 100 } }
-                if (points.size >= 2) Text("CPU last hour: " + points.takeLast(8).joinToString(" ") { "${it.second.toInt()}%" }, color = Muted)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-    confirm?.let { (guest, action) ->
-        Card {
-            Text("${action.label} ${guest.displayName}?", color = TextMain)
-            if (action == PowerAction.STOP) Field("Type ${guest.displayName} to confirm", typed) { typed = it }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("Cancel", false) { confirm = null }
-                if (action != PowerAction.STOP || typed == guest.displayName) {
-                    Chip(action.label, true) {
-                        onAction(guest, action)
-                        confirm = null
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Alerts(
+private fun AlertsPane(
     state: MonitorState,
     config: MonitorConfig,
+    tasks: List<TaskInfo>,
     onAck: (String) -> Unit,
     onSnooze: (String) -> Unit,
     onConfig: (MonitorConfig) -> Unit,
@@ -407,6 +418,12 @@ private fun Alerts(
         Spacer(Modifier.height(8.dp))
     }
     Spacer(Modifier.height(12.dp))
+    Text("Recent cluster tasks", color = TextMain, fontSize = 18.sp)
+    if (tasks.isEmpty()) Text("No recent tasks.", color = Muted)
+    tasks.take(12).forEach { task ->
+        Text("${task.type} ${task.id.orEmpty()} · ${task.node} · ${task.status ?: "running"}", color = Muted, modifier = Modifier.padding(vertical = 2.dp))
+    }
+    Spacer(Modifier.height(12.dp))
     Text("Rules", color = TextMain, fontSize = 18.sp)
     config.rules.forEach { rule ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -416,19 +433,9 @@ private fun Alerts(
             }
         }
     }
-    if (state.history.isNotEmpty()) {
-        Spacer(Modifier.height(12.dp))
-        Text("History", color = TextMain, fontSize = 18.sp)
-        state.history.take(20).forEach { alert ->
-            Text("${alert.title} · ${alert.detail}", color = Muted, modifier = Modifier.padding(vertical = 2.dp))
-        }
-    }
-}
-
-@Composable
-private fun Services(config: MonitorConfig, state: MonitorState, onConfig: (MonitorConfig) -> Unit) {
+    Spacer(Modifier.height(12.dp))
+    Text("Service checks", color = TextMain, fontSize = 18.sp)
     var host by remember { mutableStateOf("192.168.4.") }
-    Text("Services", color = TextMain, fontSize = 28.sp)
     Field("Host for presets", host) { host = it }
     config.monitors.forEach { monitor ->
         val last = state.checks[monitor.id]?.lastOrNull()
@@ -449,47 +456,20 @@ private fun Services(config: MonitorConfig, state: MonitorState, onConfig: (Moni
 }
 
 @Composable
-private fun Storage(snapshot: dev.pocketpve.core.monitor.HealthSnapshot?, config: MonitorConfig) {
-    Text("Storage", color = TextMain, fontSize = 28.sp)
-    Text("SMART, ZFS, and backups. Stale after ${config.backupStaleDays} days.", color = Muted)
-    if (snapshot == null) {
-        Text("Waiting for the first poll.", color = Muted)
-        return
-    }
-    snapshot.problems.forEach { Text(it, color = Warn) }
-    snapshot.pools.forEach { pool ->
-        Card {
-            Text("${pool.name} on ${pool.node}", color = TextMain)
-            Text("${pool.health} · ${pool.usedPercent.toInt()}% used", color = if (pool.health == "ONLINE") Muted else Danger)
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-    snapshot.disks.forEach { disk ->
-        val smart = snapshot.smart.firstOrNull { it.node == disk.node && it.disk == disk.devPath }
-        Card {
-            Text("${disk.devPath} on ${disk.node}", color = TextMain)
-            Text(listOfNotNull(disk.model, disk.health, disk.wearout?.let { "wear $it% left" }).joinToString(" · "), color = Muted)
-            if (smart != null) Text("Reallocated ${smart.reallocated} · pending ${smart.pending} · uncorrectable ${smart.uncorrectable}", color = if (smart.badSectors > 0) Danger else Muted)
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-    val latest = latestBackupByGuest(snapshot.backups)
-    val now = System.currentTimeMillis() / 1000
-    snapshot.guests.filter { !it.template }.forEach { guest ->
-        val age = backupAgeDays(latest[guest.vmid], now)
-        Text("${guest.name}: " + if (age == null) "no backup" else "backup ${"%.1f".format(age)} days ago", color = if (age == null || age > config.backupStaleDays) Warn else Muted)
-    }
-}
-
-@Composable
-private fun SettingsPane(profile: DesktopProfile, config: MonitorConfig, onConfig: (MonitorConfig) -> Unit) {
+private fun SettingsPane(profile: DesktopProfile, cluster: ClusterSnapshot?, config: MonitorConfig, onConfig: (MonitorConfig) -> Unit) {
     var docker by remember { mutableStateOf(config.dockerUrl) }
     var webhook by remember { mutableStateOf(config.webhookUrl) }
     var days by remember { mutableStateOf(config.backupStaleDays.toString()) }
+    var backup by remember { mutableStateOf(config.backupStorage) }
     Text("Settings", color = TextMain, fontSize = 28.sp)
     Text("${profile.host}:${profile.port} · ${profile.identity}", color = Muted)
     profile.fingerprint?.let { Text(it, color = Muted) }
     Spacer(Modifier.height(12.dp))
+    Field("Default backup storage", backup) { backup = it }
+    cluster?.storage?.filter { it.content.orEmpty().contains("backup") }?.map { it.name }?.distinct()?.forEach { name ->
+        Chip(name, backup == name) { backup = name }
+        Spacer(Modifier.height(4.dp))
+    }
     Field("Backup stale after days", days) { days = it }
     Field("Optional Docker health URL", docker) { docker = it }
     Field("Webhook URL", webhook) { webhook = it }
@@ -500,43 +480,23 @@ private fun SettingsPane(profile: DesktopProfile, config: MonitorConfig, onConfi
     }
     Spacer(Modifier.height(8.dp))
     Chip("Save", true) {
-        onConfig(config.copy(dockerUrl = docker.trim(), webhookUrl = webhook.trim(), backupStaleDays = days.toIntOrNull() ?: 7))
+        onConfig(config.copy(dockerUrl = docker.trim(), webhookUrl = webhook.trim(), backupStaleDays = days.toIntOrNull() ?: 7, backupStorage = backup.trim()))
     }
     Spacer(Modifier.height(12.dp))
-    Text("The console stays in the CleanPVE Android app. This desktop app covers cluster control, graphs, disks, services, and alerts.", color = Muted)
+    Text("Open Shell uses Proxmox termproxy. One-click Backup uses snapshot mode and zstd.", color = Muted)
     Text("Secrets are stored in ~/.cleanpve, readable only by your user account.", color = Muted)
 }
 
-@Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit) {
-    Column(Modifier.padding(vertical = 6.dp).width(520.dp)) {
-        Text(label, color = Muted, fontSize = 12.sp)
-        androidx.compose.foundation.text.BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 15.sp),
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Field).border(1.dp, Line, RoundedCornerShape(12.dp)).padding(12.dp),
-        )
-    }
-}
-
-@Composable
-private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (on) Bg else TextMain,
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) TextMain else Field).border(1.dp, Line, RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+private fun demoExtras(): Map<String, ServiceExtras> = DemoData.snapshot.guests.associate { guest ->
+    guest.id to ServiceExtras(
+        ip = DemoData.ips[guest.id],
+        web = DemoData.web[guest.id].orEmpty(),
+        docker = if (guest.name == "arr") DemoData.health.containers else emptyList(),
+        backupStatus = if (guest.name == "arr") "Backup finished · snapshot · zstd" else null,
     )
 }
 
-@Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(14.dp)) {
-        content()
-    }
-}
-
-private class DesktopFiles(private val dir: File) {
+internal class DesktopFiles(private val dir: File) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
     fun loadProfile(): DesktopProfile {
         val file = File(dir, "profile.json")

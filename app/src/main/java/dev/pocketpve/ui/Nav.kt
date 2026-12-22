@@ -4,13 +4,15 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
@@ -45,10 +47,10 @@ import dev.pocketpve.ui.theme.Ink
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    Tab("guests", "Guests", Icons.Outlined.Memory),
-    Tab("alerts", "Alerts", Icons.Outlined.Notifications),
+    Tab("cluster", "Cluster", Icons.Outlined.Dns),
     Tab("services", "Services", Icons.Outlined.Public),
-    Tab("disks", "Disks", Icons.Outlined.Storage),
+    Tab("storage", "Storage", Icons.Outlined.Storage),
+    Tab("alerts", "Alerts", Icons.Outlined.Notifications),
     Tab("settings", "Settings", Icons.Outlined.Settings),
 )
 
@@ -183,7 +185,7 @@ fun PocketNav() {
 private fun MainShell(parent: NavHostController) {
     val tabsNav = rememberNavController()
     val entry by tabsNav.currentBackStackEntryAsState()
-    val current = entry?.destination?.route ?: "guests"
+    val current = entry?.destination?.route ?: "cluster"
     val context = androidx.compose.ui.platform.LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -224,18 +226,22 @@ private fun MainShell(parent: NavHostController) {
     ) { padding ->
         NavHost(
             tabsNav,
-            startDestination = "guests",
+            startDestination = "cluster",
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+            enterTransition = { fadeIn() },
+            exitTransition = { fadeOut() },
         ) {
-            composable("guests") {
+            composable("cluster") {
+                ClusterScreen(onNode = { parent.navigate("node/$it") })
+            }
+            composable("services") {
                 DashboardScreen(
                     onGuest = { guest -> parent.navigate("guest/${guest.kind.api}/${guest.node}/${guest.vmid}") },
-                    onNode = { parent.navigate("node/$it") },
+                    onShell = { guest -> parent.navigate("console/${guest.kind.api}/${guest.node}/${guest.vmid}/term") },
                 )
             }
             composable("alerts") { AlertsScreen(onTasks = { parent.navigate("tasks") }) }
-            composable("services") { ServicesScreen() }
-            composable("disks") { DisksScreen() }
+            composable("storage") { StorageScreen() }
             composable("settings") {
                 SettingsScreen(
                     onServers = { parent.navigate("servers") },

@@ -142,9 +142,13 @@ fun GuestScreen(kind: String, node: String, vmid: Int, onBack: () -> Unit, onCon
                         Action(Icons.Outlined.RestartAlt, "Reboot", PowerAction.REBOOT in actions) { confirm = PowerAction.REBOOT }
                         Action(Icons.Outlined.Pause, "Suspend", PowerAction.SUSPEND in actions) { confirm = PowerAction.SUSPEND }
                         Action(Icons.Outlined.PlayArrow, "Resume", PowerAction.RESUME in actions) { vm.run(PowerAction.RESUME) }
+                        Action(Icons.Outlined.PlayArrow, "Backup", guest?.template != true) { vm.backup() }
                         if (kind != "node") {
                             Action(Icons.Outlined.Terminal, "Console", true) {
                                 onConsole(if (kind == "lxc") "term" else "vnc")
+                            }
+                            if (guest?.status == "running") {
+                                Action(Icons.Outlined.Terminal, "Open Shell", true) { onConsole("term") }
                             }
                         }
                     }
@@ -535,7 +539,7 @@ fun SettingsScreen(onServers: () -> Unit, onAdd: () -> Unit, onNodes: () -> Unit
             }
             SectionLabel("Quick Settings and widget")
             if (favorites.isEmpty()) {
-                Text("Star a guest on the Guests tab, then pick it here.", color = Ink.secondary)
+                Text("Star a service on the Services tab, then pick it here.", color = Ink.secondary)
             } else {
                 favorites.forEach { guest ->
                     val selected = graph.widgets.tileGuest() == guest.id
@@ -551,6 +555,18 @@ fun SettingsScreen(onServers: () -> Unit, onAdd: () -> Unit, onNodes: () -> Unit
                 }
             }
             Spacer(Modifier.height(8.dp))
+            val monitorConfig by graph.monitor.config.collectAsStateWithLifecycle()
+            var backupStorage by remember(monitorConfig.backupStorage) { mutableStateOf(monitorConfig.backupStorage) }
+            var dockerUrl by remember(monitorConfig.dockerUrl) { mutableStateOf(monitorConfig.dockerUrl) }
+            SectionLabel("Backup and Docker")
+            PocketField("Default backup storage", backupStorage, { backupStorage = it }, placeholder = "local")
+            Spacer(Modifier.height(8.dp))
+            PocketField("Optional Docker URL", dockerUrl, { dockerUrl = it }, placeholder = "http://192.168.4.62:9000")
+            Spacer(Modifier.height(8.dp))
+            GhostButton("Save backup and Docker", {
+                graph.monitor.saveConfig(monitorConfig.copy(backupStorage = backupStorage.trim(), dockerUrl = dockerUrl.trim()))
+            }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
             GhostButton("Nodes", onNodes, Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             GhostButton("Cluster tasks", onTasks, Modifier.fillMaxWidth())
@@ -567,7 +583,7 @@ fun SettingsScreen(onServers: () -> Unit, onAdd: () -> Unit, onNodes: () -> Unit
             GhostButton("Forget this server", { forget = true }, Modifier.fillMaxWidth(), Ink.danger)
         }
         Spacer(Modifier.height(20.dp))
-        Text("CleanPVE 1.0", color = Ink.tertiary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+        Text("CleanPVE 0.2.0", color = Ink.tertiary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
     }
     if (forget && profile != null) {
         ConfirmDialog(

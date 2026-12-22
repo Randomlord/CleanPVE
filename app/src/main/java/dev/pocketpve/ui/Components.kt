@@ -1,5 +1,6 @@
 package dev.pocketpve.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -131,7 +132,7 @@ fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = Ink.field,
     unfocusedContainerColor = Ink.field,
     disabledContainerColor = Ink.field,
-    cursorColor = Ink.focus,
+    cursorColor = Color.White,
     focusedBorderColor = Ink.focus,
     unfocusedBorderColor = Ink.line,
     focusedPlaceholderColor = Ink.tertiary,
@@ -146,7 +147,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = Ink.text),
-        cursorBrush = SolidColor(Ink.focus),
+        cursorBrush = SolidColor(Color.White),
         singleLine = true,
         decorationBox = { inner ->
             Row(
@@ -303,6 +304,7 @@ fun statusColors(status: String): Pair<Color, Color> = when (status) {
 
 @Composable
 fun Meter(label: String, fraction: Float, caption: String, color: Color) {
+    val animated by animateFloatAsState(fraction.coerceIn(0f, 1f), label = label)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.width(36.dp), color = Ink.tertiary, style = MaterialTheme.typography.labelMedium)
         Box(
@@ -315,7 +317,7 @@ fun Meter(label: String, fraction: Float, caption: String, color: Color) {
             Box(
                 Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .fillMaxWidth(animated)
                     .background(color),
             )
         }

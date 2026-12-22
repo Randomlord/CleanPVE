@@ -183,6 +183,54 @@ class ApiTest {
     }
 
     @Test
+    fun clusterTasksOmitsLimitAndSlicesClientSide() {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setBody(
+                """{"data":[
+                  {"upid":"UPID:pve:1:1:vzdump:101:root@pam:","node":"pve","type":"vzdump","id":"101","status":"OK","starttime":30},
+                  {"upid":"UPID:pve:1:2:qmstart:301:root@pam:","node":"pve3","type":"qmstart","id":"301","status":"OK","starttime":20},
+                  {"upid":"UPID:pve:1:3:vzshutdown:104:root@pam:","node":"pve","type":"vzshutdown","id":"104","status":"OK","starttime":10}
+                ]}""",
+            ),
+        )
+        server.start()
+        try {
+            val client = client(server, AtomicReference(ProxmoxAuth.Token("pocket@pam!mobile", "s")))
+            val tasks = runBlocking { client.clusterTasks(2) }
+            val request = server.takeRequest()
+            assertEquals("/api2/json/cluster/tasks", request.path)
+            assertTrue(request.path?.contains("limit") != true)
+            assertEquals(2, tasks.size)
+            assertEquals("vzdump", tasks.first().type)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun backupGuestPostsSnapshotZstd() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("""{"data":"UPID:pve:9:9:vzdump:101:root@pam:"}"""))
+        server.start()
+        try {
+            val client = client(server, AtomicReference(ProxmoxAuth.Token("pocket@pam!mobile", "s")))
+            val upid = runBlocking { client.backupGuest("pve", 101, "local") }
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api2/json/nodes/pve/vzdump", request.path)
+            val body = request.body.readUtf8()
+            assertTrue(body.contains("vmid=101"))
+            assertTrue(body.contains("storage=local"))
+            assertTrue(body.contains("mode=snapshot"))
+            assertTrue(body.contains("compress=zstd"))
+            assertEquals("UPID:pve:9:9:vzdump:101:root@pam:", upid)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun parseLoginDirectly() {
         val need = parseLogin("""{"data":{"username":"root@pam","ticket":"chal","CSRFPreventionToken":"x","NeedTFA":1}}""")
         assertTrue(need is LoginResult.NeedTfa)
