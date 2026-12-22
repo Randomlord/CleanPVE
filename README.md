@@ -1,13 +1,28 @@
 # CleanPVE
 
-**CleanPVE** is a clean Proxmox VE cluster manager, health monitor, and alerting suite for Android and desktop (Intel macOS and Windows). It is one product with two clients: a phone app and a desktop app that share the same API client, certificate pinning, and monitoring engine.
+**CleanPVE** is a clean Proxmox VE cluster manager, health monitor, and alerting suite for Android and desktop (Linux, Intel and Apple Silicon macOS, and Windows). It is one product with two clients: a phone app and a desktop app that share the same API client, certificate pinning, and monitoring engine.
 
 Source: [Randomlord/CleanPVE](https://github.com/Randomlord/CleanPVE)
 
 - **Android client.** Near-black, flat, built for a phone. Guests, alerts, services, disks, consoles, a home-screen widget, and a Quick Settings tile.
-- **Desktop client.** Same dark layout for 64-bit Intel macOS and 64-bit Windows, with a sidebar for overview, guests, alerts, services, storage, and settings.
+- **Desktop client.** Same dark layout for 64-bit Linux, Apple Silicon and Intel macOS, and 64-bit Windows, with a sidebar for overview, guests, alerts, services, storage, and settings.
 
 Both talk to `https://<host>:8006/api2/json`. Point them at any node. That node proxies the others, so one connection covers `pve`, `pve2`, and `pve3` while that node is up. If a Tailscale subnet router advertises `192.168.4.0/22`, use the LAN address, for example `192.168.4.41`.
+
+## Downloads
+
+Installers are published on [GitHub Releases](https://github.com/Randomlord/CleanPVE/releases). The rolling [`latest`](https://github.com/Randomlord/CleanPVE/releases/tag/latest) build tracks `main`.
+
+| Platform | File |
+| --- | --- |
+| Android | [CleanPVE-android.apk](https://github.com/Randomlord/CleanPVE/releases/latest/download/CleanPVE-android.apk) |
+| macOS, Apple Silicon and Intel | [CleanPVE-macos-universal.dmg](https://github.com/Randomlord/CleanPVE/releases/latest/download/CleanPVE-macos-universal.dmg) |
+| Windows x64 | [CleanPVE-windows-x64.msi](https://github.com/Randomlord/CleanPVE/releases/latest/download/CleanPVE-windows-x64.msi) |
+| Ubuntu / Debian | [CleanPVE-linux-x64.deb](https://github.com/Randomlord/CleanPVE/releases/latest/download/CleanPVE-linux-x64.deb) |
+| Fedora / RHEL / openSUSE | [CleanPVE-linux-x64.rpm](https://github.com/Randomlord/CleanPVE/releases/latest/download/CleanPVE-linux-x64.rpm) |
+| Other Linux distros | [CleanPVE-linux-x64.tar.gz](https://github.com/Randomlord/CleanPVE/releases/latest/download/CleanPVE-linux-x64.tar.gz) |
+
+The macOS DMG is unsigned. After dragging `CleanPVE.app` to Applications, clear Gatekeeper quarantine with `xattr -cr /Applications/CleanPVE.app`, or Right-Click the app and choose Open.
 
 ## CleanPVE on Android
 
@@ -25,7 +40,7 @@ A home-screen widget and a Quick Settings tile start a favorite guest immediatel
 
 ## CleanPVE on the desktop
 
-Requirements: a 64-bit Intel Mac or 64-bit Windows, and Java if you run from source. The packaged app bundles its own runtime.
+Requirements: 64-bit Linux, an Apple Silicon or Intel Mac, or 64-bit Windows, and Java if you run from source. The packaged app bundles its own runtime. The release DMG is universal and runs natively on both Mac architectures.
 
 From a checkout:
 
@@ -38,14 +53,45 @@ On Windows use `gradlew.bat :desktop:run`.
 Packaged builds:
 
 ```bash
-# Intel Mac, on that Mac
-./gradlew :desktop:packageDmg
+# macOS, on that Mac. An Intel or Apple Silicon host builds that architecture only.
+./gradlew :desktop:createDistributable :desktop:packageDmg
 
 # Windows
 gradlew.bat :desktop:packageMsi :desktop:packageExe
+
+# Linux, on Linux. Install rpm and fakeroot first so jpackage can write both packages.
+# Ubuntu/Debian: sudo apt-get install -y rpm fakeroot
+./gradlew :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable
 ```
 
-Outputs land under `desktop/build/compose/binaries/main/` as `CleanPVE` packages.
+Outputs land under `desktop/build/compose/binaries/main/` as `CleanPVE` packages on macOS and Windows, and as `cleanpve` `.deb` / `.rpm` packages on Linux.
+
+## CleanPVE on Linux
+
+Install the Debian package on Ubuntu or Debian:
+
+```bash
+sudo apt install ./CleanPVE-linux-x64.deb
+# or, from a local Gradle build:
+sudo apt install ./cleanpve_*.deb
+```
+
+Install the RPM on Fedora, RHEL, or openSUSE:
+
+```bash
+sudo dnf install ./CleanPVE-linux-x64.rpm
+# or, from a local Gradle build:
+sudo dnf install ./cleanpve-*.rpm
+```
+
+On other distros, unpack the portable tarball and run the bundled launcher:
+
+```bash
+tar -xzf CleanPVE-linux-x64.tar.gz
+./CleanPVE/bin/CleanPVE
+```
+
+The packages install a `CleanPVE` menu entry. Desktop alerts use the system tray when the environment provides one. On GNOME, KDE, Wayland, X11, or a session without a tray, CleanPVE falls back to `notify-send` when that tool is installed, and keeps every alert on the Alerts page if neither path is available.
 
 The sidebar is Overview, Guests, Alerts, Services, Storage, and Settings. Guests can be started, shut down, rebooted, stopped, suspended, and resumed. Destructive actions ask first, and force stop asks you to type the guest name. The console stays in the Android client.
 
@@ -121,7 +167,7 @@ Default rules:
 
 Alerts can be acknowledged, snoozed for an hour, or muted. Rules can be disabled or muted. History keeps the last 200 resolved alerts.
 
-The Android client posts a notification when an alert opens or recovers, and can poll every 15 minutes in the background when that option is on. The desktop client uses a system tray message while the app is running.
+The Android client posts a notification when an alert opens or recovers, and can poll every 15 minutes in the background when that option is on. The desktop client uses a system tray message while the app is running. On Linux, if the tray is missing, it tries a desktop notification and otherwise leaves the alert in the window.
 
 Optional webhooks: ntfy (the URL is the topic URL), Discord, or a generic JSON POST with `title`, `body`, `severity`, `alertId`, and `recovered`.
 
@@ -146,10 +192,10 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 
 The APK is `app/build/outputs/apk/debug/CleanPVE-debug.apk`.
 
-GitHub Actions workflow `.github/workflows/build.yml` runs on push, pull request, tag, and manual dispatch. It builds `CleanPVE-android.apk` on Ubuntu, `CleanPVE-macos-intel.dmg` on `macos-15-intel`, and `CleanPVE-windows-x64.msi` / `CleanPVE-windows-x64.exe` on `windows-latest`, then uploads those artifacts.
+GitHub Actions workflow `.github/workflows/build.yml` runs on push, pull request, tag, and manual dispatch. It builds `CleanPVE-android.apk` on Ubuntu, Intel and Apple Silicon macOS apps, `CleanPVE-macos-universal.dmg`, `CleanPVE-windows-x64.msi` / `CleanPVE-windows-x64.exe` on `windows-latest`, and Linux `.deb`, `.rpm`, and portable tarball artifacts (`CleanPVE-linux-deb`, `CleanPVE-linux-rpm`, `CleanPVE-linux-portable`) on `ubuntu-latest`. Pushes to `main`, `v*` tags, and manual dispatch publish those renamed files to [GitHub Releases](https://github.com/Randomlord/CleanPVE/releases).
 
 ## Repository
 
-The project lives at [https://github.com/Randomlord/CleanPVE](https://github.com/Randomlord/CleanPVE). Push the branch you want Actions to run on. The workflow starts after that push. macOS Intel jobs need the `macos-15-intel` runner, which GitHub provides through August 2027.
+The project lives at [https://github.com/Randomlord/CleanPVE](https://github.com/Randomlord/CleanPVE). Push the branch you want Actions to run on. The workflow starts after that push. The universal Mac DMG is assembled on `macos-15-intel` from an Apple Silicon `macos-15` build and an Intel `macos-15-intel` build. GitHub provides `macos-15-intel` through August 2027.
 
 Console assets are noVNC 1.6.0 (MPL-2.0) and xterm.js 5.5.0 with the fit addon (MIT). License texts are in `third_party/`.

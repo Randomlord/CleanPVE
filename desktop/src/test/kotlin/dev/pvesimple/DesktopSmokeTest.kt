@@ -21,4 +21,11 @@ class DesktopSmokeTest {
         assertTrue(AlertRule.defaults().any { it.kind == "zfs-health" })
         assertTrue(loaded.dockerUrl.isBlank())
     }
+
+    @Test
+    fun desktopAlertsDegradeWithoutCrashing() {
+        DesktopAlerts.installTray()
+        DesktopAlerts.notify("CleanPVE", "Tray or notification service may be unavailable")
+        DesktopAlerts.notify("Recovered: node", "pve is online")
+    }
 }
