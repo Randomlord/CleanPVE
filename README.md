@@ -196,6 +196,6 @@ GitHub Actions workflow `.github/workflows/build.yml` runs on push, pull request
 
 ## Repository
 
-The project lives at [https://github.com/Randomlord/CleanPVE](https://github.com/Randomlord/CleanPVE). Push the branch you want Actions to run on. The workflow starts after that push. The universal Mac DMG is assembled from an Apple Silicon `macos-15` build and an Intel `macos-15-intel` build. GitHub provides `macos-15-intel` through August 2027.
+The project lives at [https://github.com/Randomlord/CleanPVE](https://github.com/Randomlord/CleanPVE). Push the branch you want Actions to run on. The workflow starts after that push. The universal Mac DMG is assembled on `macos-15-intel` from an Apple Silicon `macos-15` build and an Intel `macos-15-intel` build. GitHub provides `macos-15-intel` through August 2027.
 
 Console assets are noVNC 1.6.0 (MPL-2.0) and xterm.js 5.5.0 with the fit addon (MIT). License texts are in `third_party/`.
