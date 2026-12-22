@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<style>
+  html, body { margin: 0; height: 100%; background: #0A0A0A; overflow: hidden; }
+  #screen { width: 100%; height: 100%; }
+  #status {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 8px 12px; color: #A3A3A3; font: 12px/1.4 sans-serif;
+    pointer-events: none;
+  }
+  #keys { position: absolute; opacity: 0; height: 1px; width: 1px; border: 0; padding: 0; }
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<div id="status">Connecting…</div>
+<input id="keys" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+<script src="/novnc.js"></script>
+<script>
+(function () {
+  var screen = document.getElementById('screen');
+  var status = document.getElementById('status');
+  var password = '';
+  try { password = ConsoleBridge.vncPassword(); } catch (e) {}
+  var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+  var rfb = new window.RFB(screen, url, { credentials: { password: password }, shared: true });
+  rfb.scaleViewport = true;
+  rfb.resizeSession = false;
+  rfb.clipViewport = false;
+  rfb.background = '#0A0A0A';
+  rfb.focusOnClick = true;
+  rfb.addEventListener('connect', function () { status.textContent = ''; });
+  rfb.addEventListener('disconnect', function (e) {
+    var clean = e.detail && e.detail.clean;
+    status.textContent = clean ? 'Disconnected' : 'Connection closed';
+  });
+  rfb.addEventListener('securityfailure', function () { status.textContent = 'VNC authentication failed'; });
+  rfb.addEventListener('credentialsrequired', function () { rfb.sendCredentials({ password: password }); });
+  window.pve = {
+    setCtrl: function (on) { rfb.sendKey(0xFFE3, 'ControlLeft', !!on); },
+    setAlt: function (on) { rfb.sendKey(0xFFE9, 'AltLeft', !!on); },
+    esc: function () { rfb.sendKey(0xFF1B, 'Escape'); },
+    tab: function () { rfb.sendKey(0xFF09, 'Tab'); },
+    cad: function () { rfb.sendCtrlAltDel(); },
+    focusKeys: function () { document.getElementById('keys').focus(); }
+  };
+  var input = document.getElementById('keys');
+  input.addEventListener('beforeinput', function (e) {
+    if (e.inputType === 'insertText' && e.data) {
+      e.preventDefault();
+      for (var ch of e.data) {
+        var code = ch.codePointAt(0);
+        var keysym = code <= 0x7e ? code : (0x01000000 | code);
+        rfb.sendKey(keysym);
+      }
+    } else if (e.inputType === 'deleteContentBackward') {
+      e.preventDefault();
+      rfb.sendKey(0xFF08, 'Backspace');
+    } else if (e.inputType === 'insertLineBreak') {
+      e.preventDefault();
+      rfb.sendKey(0xFF0D, 'Enter');
+    }
+  });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Backspace') { e.preventDefault(); rfb.sendKey(0xFF08, 'Backspace'); }
+    else if (e.key === 'Enter') { e.preventDefault(); rfb.sendKey(0xFF0D, 'Enter'); }
+    else if (e.key === 'Tab') { e.preventDefault(); rfb.sendKey(0xFF09, 'Tab'); }
+    else if (e.key === 'Escape') { e.preventDefault(); rfb.sendKey(0xFF1B, 'Escape'); }
+  });
+})();
+</script>
+</body>
+</html>
