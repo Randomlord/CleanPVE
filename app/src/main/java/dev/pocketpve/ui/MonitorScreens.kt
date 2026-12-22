@@ -1,6 +1,14 @@
 package dev.pocketpve.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,8 +18,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.atan2
+import kotlin.math.hypot
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +88,7 @@ fun AlertsScreen(onTasks: () -> Unit) {
                     TextButton(onClick = onTasks) { Text("Tasks", color = Ink.focus) }
                 }
                 state.lastError?.let { NoteCard(it, Tone.Warn) }
+                Text("Recent cluster tasks live on the Tasks page. Service checks stay here so alerts can watch them.", color = Ink.tertiary)
             }
             if (showRules) {
                 items(config.rules, key = { it.id }) { rule ->
@@ -227,68 +246,137 @@ fun ServicesScreen() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DisksScreen() {
+fun DisksScreen() = StorageScreen()
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StorageScreen() {
     val graph = LocalGraph.current
+    val session by graph.session.state.collectAsStateWithLifecycle()
+    val vm = graphModel(key = session?.profile?.id) { DashboardViewModel(it) }
+    val dash by vm.state.collectAsStateWithLifecycle()
     val config by graph.monitor.config.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
-    var tick by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf("Visual Ring") }
+    var selected by remember { mutableStateOf<String?>(null) }
+    AutoRefresh(vm::start, vm::stop)
     fun refresh() {
         scope.launch {
             refreshing = true
+            vm.pull()
             runCatching { graph.monitor.poll() }
-            tick++
             refreshing = false
         }
     }
     LaunchedEffect(Unit) { refresh() }
     val snapshot = graph.monitor.snapshot
+    val pools = dash.storage.filter { it.total > 0 }
     PullToRefreshBox(refreshing, ::refresh, Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Text("Disks", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)
-                Text("SMART, ZFS, and backup freshness. Stale after ${config.backupStaleDays} days.", color = Ink.secondary)
-            }
-            if (snapshot == null) item { EmptyText(if (refreshing) "Checking disks…" else "Pull to check disks, ZFS, and backups.") }
-            snapshot?.problems?.forEach { problem -> item { NoteCard(problem, Tone.Warn) } }
-            snapshot?.pools?.forEach { pool ->
-                item {
-                    SurfaceCard {
-                        Text("${pool.name} · ${pool.node}", color = Ink.text, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                        Text("${pool.health} · ${"%.0f".format(pool.usedPercent)}% used · ${formatBytes(pool.alloc)} / ${formatBytes(pool.size)}", color = if (pool.health == "ONLINE") Ink.secondary else Ink.danger)
-                    }
+                Text("Storage", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterPill("Visual Ring", tab == "Visual Ring") { tab = "Visual Ring" }
+                    FilterPill("Drive Health & SMART", tab != "Visual Ring") { tab = "SMART" }
                 }
             }
-            snapshot?.disks?.forEach { disk ->
-                val smart = snapshot.smart.firstOrNull { it.node == disk.node && it.disk == disk.devPath }
-                item {
-                    SurfaceCard {
-                        Text("${disk.devPath} · ${disk.node}", color = Ink.text)
-                        Text(listOfNotNull(disk.model, disk.health, disk.wearout?.let { "wear $it%" }).joinToString(" · "), color = Ink.secondary)
-                        if (smart != null) {
-                            Text("Reallocated ${smart.reallocated} · pending ${smart.pending} · uncorrectable ${smart.uncorrectable}", color = if (smart.badSectors > 0) Ink.danger else Ink.tertiary)
+            item {
+                AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "storage") { current ->
+                    if (current == "Visual Ring") {
+                        Column {
+                            if (pools.isEmpty()) EmptyText("No storage pools yet.")
+                            else {
+                                val key = selected ?: (pools.first().node + "/" + pools.first().name)
+                                val pool = pools.firstOrNull { it.node + "/" + it.name == key } ?: pools.first()
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    StorageDonut(pools, key) { selected = it }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                SurfaceCard {
+                                    Text("Pool Inspector", color = Ink.tertiary)
+                                    Text(pool.name, color = Ink.text, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+                                    Text("${pool.plugin ?: "storage"} on ${pool.node}", color = Ink.secondary)
+                                    Text("Used ${formatBytes(pool.used)} · free ${formatBytes((pool.total - pool.used).coerceAtLeast(0))}", color = Ink.text)
+                                    Text(if (pool.active) "available" else "inactive", color = if (pool.active) Ink.ok else Ink.warn)
+                                    Text("Content ${pool.content ?: "—"}", color = Ink.tertiary)
+                                    dash.guests.filter { it.node == pool.node }.take(6).forEach { guest ->
+                                        Text("${guest.displayName} · ${guest.status}", color = Ink.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("SMART, ZFS, and backup freshness. Stale after ${config.backupStaleDays} days.", color = Ink.secondary)
+                            if (snapshot == null) EmptyText(if (refreshing) "Checking disks…" else "Pull to check disks, ZFS, and backups.")
+                            snapshot?.problems?.forEach { NoteCard(it, Tone.Warn) }
+                            snapshot?.pools?.forEach { pool ->
+                                SurfaceCard {
+                                    Text("${pool.name} · ${pool.node}", color = Ink.text)
+                                    Text("${pool.health} · ${"%.0f".format(pool.usedPercent)}% used · ${formatBytes(pool.alloc)} / ${formatBytes(pool.size)}", color = if (pool.health == "ONLINE") Ink.secondary else Ink.danger)
+                                }
+                            }
+                            snapshot?.disks?.forEach { disk ->
+                                val smart = snapshot.smart.firstOrNull { it.node == disk.node && it.disk == disk.devPath }
+                                SurfaceCard {
+                                    Text("${disk.devPath} · ${disk.node}", color = Ink.text)
+                                    Text(listOfNotNull(disk.model, disk.health, disk.wearout?.let { "wear $it%" }).joinToString(" · "), color = Ink.secondary)
+                                    if (smart != null) {
+                                        Text("Reallocated ${smart.reallocated} · pending ${smart.pending} · uncorrectable ${smart.uncorrectable}", color = if (smart.badSectors > 0) Ink.danger else Ink.tertiary)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            item { SectionLabel("Backups") }
-            val latest = snapshot?.let { dev.pocketpve.core.monitor.latestBackupByGuest(it.backups) }.orEmpty()
-            val now = System.currentTimeMillis() / 1000
-            snapshot?.guests?.filter { !it.template }?.forEach { guest ->
-                val age = backupAgeDays(latest[guest.vmid], now)
-                item {
-                    SurfaceCard {
-                        Text(guest.name, color = Ink.text)
-                        Text(
-                            if (age == null) "No backup found" else "Last backup ${"%.1f".format(age)} days ago",
-                            color = if (age == null || age > config.backupStaleDays) Ink.warn else Ink.secondary,
-                        )
-                    }
-                }
-            }
-            // tick keeps the snapshot read after refresh; the hub stores it outside Compose state.
-            item { Spacer(Modifier.height((tick % 1).dp)) }
         }
     }
 }
 
+@Composable
+private fun StorageDonut(pools: List<dev.pocketpve.core.model.StorageInfo>, selected: String, onSelect: (String) -> Unit) {
+    val total = pools.sumOf { it.total }.coerceAtLeast(1)
+    val grow by animateFloatAsState(1f, label = "donut")
+    val colors = listOf(Ink.text, Ink.ram, Ink.ok, Ink.warn, Ink.focus, Ink.danger)
+    Canvas(
+        Modifier.size(240.dp).pointerInput(pools, selected) {
+            detectTapGestures { offset ->
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val dx = offset.x - cx
+                val dy = offset.y - cy
+                val dist = hypot(dx, dy)
+                val min = minOf(size.width, size.height).toFloat()
+                if (dist < min * 0.22f || dist > min * 0.52f) return@detectTapGestures
+                var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                angle = (angle + 450f) % 360f
+                var cursor = 0f
+                pools.forEach { pool ->
+                    val sweep = pool.total.toFloat() / total.toFloat() * 360f
+                    if (angle >= cursor && angle < cursor + sweep) onSelect(pool.node + "/" + pool.name)
+                    cursor += sweep
+                }
+            }
+        },
+    ) {
+        val stroke = size.minDimension * 0.16f
+        var start = -90f
+        pools.forEachIndexed { index, pool ->
+            val sweep = pool.total.toFloat() / total.toFloat() * 360f
+            val extra = if (pool.node + "/" + pool.name == selected) 10f * grow else 0f
+            drawArc(
+                color = colors[index % colors.size],
+                startAngle = start,
+                sweepAngle = (sweep - 2f).coerceAtLeast(1f),
+                useCenter = false,
+                topLeft = Offset(stroke / 2f - extra / 2f, stroke / 2f - extra / 2f),
+                size = Size(size.width - stroke + extra, size.height - stroke + extra),
+                style = Stroke(width = stroke + extra, cap = StrokeCap.Butt),
+            )
+            start += sweep
+        }
+    }
+}

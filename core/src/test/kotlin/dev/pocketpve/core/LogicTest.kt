@@ -13,8 +13,13 @@ import dev.pocketpve.core.model.arrangeGuests
 import dev.pocketpve.core.model.availableActions
 import dev.pocketpve.core.model.formatBytes
 import dev.pocketpve.core.model.formatUptime
+import dev.pocketpve.core.model.StorageInfo
+import dev.pocketpve.core.model.parseConfigIps
 import dev.pocketpve.core.model.parseEndpoint
+import dev.pocketpve.core.model.parseLxcInterfaceIps
+import dev.pocketpve.core.model.parseQemuAgentIps
 import dev.pocketpve.core.model.parseTags
+import dev.pocketpve.core.model.pickBackupStorage
 import dev.pocketpve.core.model.primaryAction
 import dev.pocketpve.core.model.qualifiedUser
 import dev.pocketpve.core.model.sanitize
@@ -149,6 +154,32 @@ class LogicTest {
         assertNull(primaryAction(locked))
         val template = stopped.copy(template = true)
         assertTrue(availableActions(template).isEmpty())
+    }
+
+    @Test
+    fun guestIpsAndBackupStorage() {
+        val nics = parseGuestConfig(
+            "lxc",
+            Json.parseToJsonElement("""{"net0":"name=eth0,bridge=vmbr0,ip=192.168.4.50/24,gw=192.168.4.1"}""").jsonObject,
+        ).nics
+        assertEquals(listOf("192.168.4.50"), parseConfigIps(nics))
+        val lxc = parseLxcInterfaceIps(
+            Json.parseToJsonElement("""[{"name":"lo","inet":"127.0.0.1/8"},{"name":"eth0","inet":"192.168.4.51/24"}]""").jsonArray,
+        )
+        assertEquals(listOf("192.168.4.51"), lxc)
+        val qemu = parseQemuAgentIps(
+            Json.parseToJsonElement(
+                """{"result":[{"name":"lo","ip-addresses":[{"ip-address":"127.0.0.1","ip-address-type":"ipv4"}]},{"name":"eth0","ip-addresses":[{"ip-address":"192.168.4.60","ip-address-type":"ipv4"}]}]}""",
+            ),
+        )
+        assertEquals(listOf("192.168.4.60"), qemu)
+        val stores = listOf(
+            StorageInfo("local-lvm", "pve", "lvmthin", "images,rootdir", 1, 10, false, true),
+            StorageInfo("local", "pve", "dir", "iso,backup,vztmpl", 1, 10, false, true),
+            StorageInfo("nfs-bak", "pve2", "nfs", "backup", 1, 10, true, true),
+        )
+        assertEquals("local", pickBackupStorage(stores, "pve", null)?.name)
+        assertEquals("nfs-bak", pickBackupStorage(stores, "pve", "nfs-bak")?.name)
     }
 
     @Test

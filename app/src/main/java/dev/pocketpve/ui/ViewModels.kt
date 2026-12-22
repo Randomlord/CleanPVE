@@ -67,6 +67,16 @@ data class DashState(
     val sort: GuestSort = GuestSort.NAME,
     val pending: Map<String, String> = emptyMap(),
     val updatedAt: Long? = null,
+    val nodeFilter: String = "All",
+    val extras: Map<String, ServiceCardExtra> = emptyMap(),
+    val storage: List<StorageInfo> = emptyList(),
+)
+
+data class ServiceCardExtra(
+    val ip: String? = null,
+    val web: List<dev.pocketpve.core.monitor.DiscoveredWebUi> = emptyList(),
+    val docker: List<dev.pocketpve.core.monitor.DockerContainer> = emptyList(),
+    val backupStatus: String? = null,
 )
 
 class DashboardViewModel(private val graph: AppGraph) : ViewModel() {
@@ -98,7 +108,58 @@ class DashboardViewModel(private val graph: AppGraph) : ViewModel() {
     fun query(value: String) = _state.update { it.copy(query = value) }
     fun filter(value: GuestFilter) = _state.update { it.copy(filter = value) }
     fun sort(value: GuestSort) = _state.update { it.copy(sort = value) }
+    fun nodeFilter(value: String) = _state.update { it.copy(nodeFilter = value) }
     fun toggleFavorite(id: String) = graph.session.toggleFavorite(id)
+
+    fun backup(guest: Guest) {
+        val session = graph.session.current() ?: return
+        viewModelScope.launch {
+            val storage = dev.pocketpve.core.model.pickBackupStorage(
+                _state.value.storage,
+                guest.node,
+                graph.monitor.config.value.backupStorage,
+            )
+            if (storage == null) {
+                _events.emit("No backup-capable storage on ${guest.node}.")
+                return@launch
+            }
+            _state.update {
+                it.copy(
+                    pending = it.pending + (guest.id to "Backup"),
+                    extras = it.extras + (guest.id to (it.extras[guest.id] ?: ServiceCardExtra()).copy(backupStatus = "Starting backup to ${storage.name}…")),
+                )
+            }
+            try {
+                val upid = withContext(Dispatchers.IO) { session.client.backupGuest(guest.node, guest.vmid, storage.name) }
+                graph.notifier.watch(guest.node, upid, "${guest.displayName} backup", "guest/${guest.kind.api}/${guest.node}/${guest.vmid}")
+                val result = withContext(Dispatchers.IO) { watchTask(session.client, guest.node, upid) }
+                val message = if (result.success) "Backup finished" else "Backup failed: ${result.exitStatus ?: "task error"}"
+                _state.update { it.copy(extras = it.extras + (guest.id to (it.extras[guest.id] ?: ServiceCardExtra()).copy(backupStatus = message))) }
+                _events.emit(message)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _events.emit(explainFailure(error))
+            } finally {
+                _state.update { it.copy(pending = it.pending - guest.id) }
+            }
+        }
+    }
+
+    fun addLink(guest: Guest, name: String, url: String) {
+        val config = graph.monitor.config.value
+        graph.monitor.saveConfig(config.copy(customLinks = config.customLinks + dev.pocketpve.core.monitor.CustomWebLink(guest.id, name, url)))
+        discover(_state.value.guests)
+    }
+
+    fun hideLink(guest: Guest, url: String) {
+        val config = graph.monitor.config.value
+        graph.monitor.saveConfig(config.copy(hiddenLinks = config.hiddenLinks + "${guest.id}|$url"))
+        _state.update { state ->
+            val extra = state.extras[guest.id] ?: return@update state
+            state.copy(extras = state.extras + (guest.id to extra.copy(web = extra.web.filter { it.url != url })))
+        }
+    }
 
     fun run(guest: Guest, action: PowerAction) {
         val session = graph.session.current() ?: return
@@ -142,15 +203,44 @@ class DashboardViewModel(private val graph: AppGraph) : ViewModel() {
                     endpoint = "${session.profile.host}:${session.profile.port}",
                     nodes = snap.nodes,
                     guests = snap.guests,
+                    storage = snap.storage,
                     updatedAt = System.currentTimeMillis(),
                 )
             }
+            discover(snap.guests)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             _state.update { it.copy(loading = false, refreshing = false, error = explainFailure(error)) }
         } finally {
             mutex.unlock()
+        }
+    }
+
+    private fun discover(guests: List<Guest>) {
+        val session = graph.session.current() ?: return
+        viewModelScope.launch {
+            val config = graph.monitor.config.value
+            val next = _state.value.extras.toMutableMap()
+            guests.filter { it.status == "running" && !it.template }.forEach { guest ->
+                val ips = withContext(Dispatchers.IO) {
+                    runCatching { session.client.guestIps(guest.node, guest.kind.api, guest.vmid) }.getOrDefault(emptyList())
+                }
+                val ip = dev.pocketpve.core.model.pickGuestIp(ips)
+                val custom = config.customLinks.filter { it.guestId == guest.id }.map {
+                    dev.pocketpve.core.monitor.DiscoveredWebUi(it.name, it.url, 0, true, custom = true)
+                }
+                val probed = if (ip == null) emptyList() else withContext(Dispatchers.IO) {
+                    runCatching { dev.pocketpve.core.monitor.WebUiProbe.discover(ip) }.getOrDefault(emptyList())
+                }
+                val web = dev.pocketpve.core.monitor.mergeWebUis(probed, custom, config.hiddenFor(guest.id))
+                val dockerUrl = config.dockerUrlFor(guest.id, guest.node)
+                val docker = if (dockerUrl.isBlank()) emptyList() else withContext(Dispatchers.IO) {
+                    runCatching { dev.pocketpve.core.monitor.DockerProbe.fetch(dockerUrl, config.dockerToken) }.getOrDefault(emptyList())
+                }
+                next[guest.id] = ServiceCardExtra(ip, web, docker, next[guest.id]?.backupStatus)
+            }
+            _state.update { it.copy(extras = next) }
         }
     }
 }
@@ -200,6 +290,14 @@ class GuestViewModel(private val graph: AppGraph, private val kind: String, priv
 
     fun run(action: PowerAction) = launchTask("${action.label}") {
         graph.session.current()?.client?.guestAction(node, kind, vmid, action.api).orEmpty()
+    }
+
+    fun backup() = launchTask("Backup") {
+        val session = graph.session.current() ?: return@launchTask ""
+        val snap = withContext(Dispatchers.IO) { session.client.clusterSnapshot() }
+        val storage = dev.pocketpve.core.model.pickBackupStorage(snap.storage, node, graph.monitor.config.value.backupStorage)
+            ?: error("No backup-capable storage on $node.")
+        session.client.backupGuest(node, vmid, storage.name)
     }
 
     fun createSnapshot(name: String, description: String, vmstate: Boolean) = launchTask("Snapshot $name") {

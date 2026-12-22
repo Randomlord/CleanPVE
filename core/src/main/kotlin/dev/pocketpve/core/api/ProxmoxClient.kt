@@ -11,6 +11,9 @@ import dev.pocketpve.core.model.SnapshotInfo
 import dev.pocketpve.core.model.StorageInfo
 import dev.pocketpve.core.model.TaskInfo
 import dev.pocketpve.core.model.TaskState
+import dev.pocketpve.core.model.parseConfigIps
+import dev.pocketpve.core.model.parseLxcInterfaceIps
+import dev.pocketpve.core.model.parseQemuAgentIps
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -102,6 +105,19 @@ class ProxmoxClient(
     suspend fun guestConfig(node: String, kind: String, vmid: Int): GuestConfig =
         parseGuestConfig(kind, call("GET", "nodes/$node/$kind/$vmid/config").asObject())
 
+    suspend fun guestIps(node: String, kind: String, vmid: Int): List<String> {
+        val found = linkedSetOf<String>()
+        if (kind == "lxc") {
+            runCatching { parseLxcInterfaceIps(lxcInterfaces(node, vmid)) }.getOrDefault(emptyList()).let { found += it }
+        } else if (kind == "qemu") {
+            runCatching { parseQemuAgentIps(qemuAgentNetwork(node, vmid)) }.getOrDefault(emptyList()).let { found += it }
+        }
+        if (found.isEmpty()) {
+            runCatching { parseConfigIps(guestConfig(node, kind, vmid).nics) }.getOrDefault(emptyList()).let { found += it }
+        }
+        return found.toList()
+    }
+
     suspend fun guestRrd(node: String, kind: String, vmid: Int, timeframe: String): List<RrdPoint> =
         parseRrd(call("GET", "nodes/$node/$kind/$vmid/rrddata", query = rrdQuery(timeframe)).asArray())
 
@@ -109,7 +125,9 @@ class ProxmoxClient(
         parseSnapshots(call("GET", "nodes/$node/$kind/$vmid/snapshot").asArray())
 
     suspend fun clusterTasks(limit: Int = 50): List<TaskInfo> =
-        parseClusterTasks(call("GET", "cluster/tasks", query = mapOf("limit" to limit.toString())).asArray())
+        parseClusterTasks(call("GET", "cluster/tasks").asArray()).let { tasks ->
+            if (limit <= 0) tasks else tasks.take(limit)
+        }
 
     suspend fun nodeTasks(node: String, limit: Int = 40): List<TaskInfo> =
         parseClusterTasks(
@@ -139,6 +157,29 @@ class ProxmoxClient(
         action: String,
         form: Map<String, String> = emptyMap(),
     ): String = call("POST", "nodes/$node/$kind/$vmid/status/$action", form = form).asText()
+
+    suspend fun backupGuest(
+        node: String,
+        vmid: Int,
+        storage: String,
+        mode: String = "snapshot",
+        compress: String = "zstd",
+    ): String = call(
+        "POST",
+        "nodes/$node/vzdump",
+        form = mapOf(
+            "vmid" to vmid.toString(),
+            "storage" to storage,
+            "mode" to mode,
+            "compress" to compress,
+        ),
+    ).asText()
+
+    suspend fun lxcInterfaces(node: String, vmid: Int): kotlinx.serialization.json.JsonArray =
+        call("GET", "nodes/$node/lxc/$vmid/interfaces").asArray()
+
+    suspend fun qemuAgentNetwork(node: String, vmid: Int): JsonElement =
+        call("GET", "nodes/$node/qemu/$vmid/agent/network-get-interfaces")
 
     suspend fun createSnapshot(
         node: String,

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -285,7 +286,7 @@ fun ConnectScreen(profileId: String?, onBack: () -> Unit, onConnected: () -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun DashboardScreen(onGuest: (Guest) -> Unit, onNode: (String) -> Unit) {
+fun DashboardScreen(onGuest: (Guest) -> Unit, onShell: (Guest) -> Unit) {
     val graph = LocalGraph.current
     val session by graph.session.state.collectAsStateWithLifecycle()
     val vm = graphModel(key = session?.profile?.id) { DashboardViewModel(it) }
@@ -297,48 +298,45 @@ fun DashboardScreen(onGuest: (Guest) -> Unit, onNode: (String) -> Unit) {
     AutoRefresh(vm::start, vm::stop)
     LaunchedEffect(vm) { vm.events.collect { snack.showSnackbar(it) } }
     val favorites = session?.profile?.favorites.orEmpty()
-    val shown = remember(state.guests, favorites, state.query, state.filter, state.sort) {
+    val shown = remember(state.guests, favorites, state.query, state.filter, state.sort, state.nodeFilter) {
         arrangeGuests(state.guests, favorites, state.query, state.filter, state.sort)
+            .filter { state.nodeFilter == "All" || it.node == state.nodeFilter }
+    }
+    var expanded by remember { mutableStateOf<String?>(null) }
+    var pills by remember { mutableStateOf<String?>(null) }
+    var customName by remember { mutableStateOf("") }
+    var customUrl by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    fun openUrl(url: String) {
+        runCatching {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }
     }
     Box(Modifier.fillMaxSize().imePadding()) {
         PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = vm::pull, modifier = Modifier.fillMaxSize()) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    Text(state.clusterName ?: "Cluster", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)
+                    Text("Services", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)
                     Text(
                         buildString {
+                            append(state.clusterName ?: "Cluster")
+                            append("  ·  ")
                             append(state.endpoint.ifBlank { session?.profile?.host.orEmpty() })
                             state.updatedAt?.let { append("  ·  ").append(clock(it)) }
                         },
                         color = Ink.secondary,
                     )
-                    if (state.quorate == false) {
-                        Spacer(Modifier.height(10.dp))
-                        NoteCard("This cluster does not have quorum. Some actions will fail until a majority of nodes are online.", Tone.Danger)
-                    }
-                }
-                if (state.nodes.isNotEmpty()) {
-                    item {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            state.nodes.forEach { node ->
-                                SurfaceCard(Modifier.width(168.dp), onClick = { onNode(node.name) }) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        StatusPill(if (node.online) "online" else "offline")
-                                    }
-                                    Text(node.name, color = Ink.text, style = androidx.compose.material3.MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                                    Text(formatUptime(node.uptime), color = Ink.tertiary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                                    Spacer(Modifier.height(8.dp))
-                                    Text("CPU ${formatPercent(node.cpu)}", color = Ink.secondary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                                    Text("RAM ${formatBytes(node.mem)}", color = Ink.secondary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                                    Text("Disk ${formatBytes(node.disk)}", color = Ink.secondary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
                 }
                 item {
-                    SearchField(state.query, vm::query, "Search guests, tags, nodes")
+                    SearchField(state.query, vm::query, "Search services, tags, nodes")
                     Spacer(Modifier.height(10.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterPill("All", state.nodeFilter == "All") { vm.nodeFilter("All") }
+                        state.nodes.forEach { node ->
+                            FilterPill(node.name, state.nodeFilter == node.name) { vm.nodeFilter(node.name) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GuestFilter.entries.forEach { filter ->
                             FilterPill(filter.name.lowercase().replaceFirstChar { it.uppercase() }, state.filter == filter) { vm.filter(filter) }
@@ -357,16 +355,16 @@ fun DashboardScreen(onGuest: (Guest) -> Unit, onNode: (String) -> Unit) {
                 if (state.loading) {
                     items(3) { Skeleton() }
                 } else if (shown.isEmpty()) {
-                    item { EmptyText(if (state.guests.isEmpty()) "No guests returned yet." else "Nothing matches that filter.") }
+                    item { EmptyText(if (state.guests.isEmpty()) "No services returned yet." else "Nothing matches that filter.") }
                 } else {
                     items(shown, key = { it.id }) { guest ->
-                        val primary = primaryAction(guest)
                         val pending = state.pending[guest.id]
-                        SurfaceCard(onClick = { onGuest(guest) }) {
+                        val extra = state.extras[guest.id]
+                        SurfaceCard(onClick = { expanded = if (expanded == guest.id) null else guest.id }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
+                                Column(Modifier.weight(1f).clickable { expanded = if (expanded == guest.id) null else guest.id }) {
                                     Text(guest.displayName, color = Ink.text, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                                    Text("${guest.kind.label} ${guest.vmid}  ·  ${guest.node}", color = Ink.secondary, fontFamily = Mono)
+                                    Text("${guest.kind.label} ${guest.vmid}  ·  ${guest.node}  ·  ${extra?.ip ?: "IP pending"}", color = Ink.secondary, fontFamily = Mono)
                                 }
                                 IconButton(onClick = { vm.toggleFavorite(guest.id) }) {
                                     Icon(
@@ -374,14 +372,6 @@ fun DashboardScreen(onGuest: (Guest) -> Unit, onNode: (String) -> Unit) {
                                         "Favorite",
                                         tint = if (guest.id in favorites) Ink.white else Ink.tertiary,
                                     )
-                                }
-                            }
-                            if (guest.tags.isNotEmpty() || guest.template || guest.lock != null) {
-                                Spacer(Modifier.height(8.dp))
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (guest.template) FilterPill("template", false) {}
-                                    guest.lock?.let { FilterPill(it, false) {} }
-                                    guest.tags.forEach { FilterPill(it, false) {} }
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
@@ -393,14 +383,75 @@ fun DashboardScreen(onGuest: (Guest) -> Unit, onNode: (String) -> Unit) {
                                 StatusPill(guest.status)
                                 Spacer(Modifier.width(8.dp))
                                 Text(formatUptime(guest.uptime), color = Ink.tertiary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                                Spacer(Modifier.weight(1f))
-                                if (pending != null) {
-                                    CircularProgressIndicator(Modifier.size(22.dp), color = Ink.text, strokeWidth = 2.dp)
-                                } else if (primary != null) {
-                                    val startLike = primary == PowerAction.START || primary == PowerAction.RESUME
-                                    PowerButton(startLike, primary.label) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (primary.destructive) confirm = guest to primary else vm.run(guest, primary)
+                            }
+                            androidx.compose.animation.AnimatedVisibility(expanded == guest.id) {
+                                Column {
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        val web = extra?.web.orEmpty()
+                                        if (guest.status == "running") {
+                                            FilterPill(if (web.size > 1) "Web UIs (${web.size})" else "Open Web UI", web.isNotEmpty()) {
+                                                when {
+                                                    web.size == 1 -> openUrl(web.first().url)
+                                                    web.size > 1 -> pills = if (pills == guest.id) null else guest.id
+                                                }
+                                            }
+                                            FilterPill("Open Shell", false) { onShell(guest) }
+                                        }
+                                        FilterPill("Backup", true) { vm.backup(guest) }
+                                        availableActions(guest).forEach { action ->
+                                            FilterPill(action.label, action == PowerAction.START) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                if (action.destructive) confirm = guest to action else vm.run(guest, action)
+                                            }
+                                        }
+                                    }
+                                    extra?.backupStatus?.let { Text(it, color = Ink.warn, modifier = Modifier.padding(top = 8.dp)) }
+                                    androidx.compose.animation.AnimatedVisibility(pills == guest.id && extra?.web.orEmpty().size > 1) {
+                                        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            extra?.web.orEmpty().forEach { app ->
+                                                Row(
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(Ink.field)
+                                                        .clickable { openUrl(app.url) }
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(99.dp)).background(if (app.up) Ink.ok else Ink.danger))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(app.name, color = Ink.text)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    extra?.web.orEmpty().forEach { app ->
+                                        TextButton(onClick = { vm.hideLink(guest, app.url) }) { Text("Hide ${app.name}", color = Ink.tertiary) }
+                                    }
+                                    if (extra?.docker.orEmpty().isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text("Docker", color = Ink.tertiary)
+                                        extra?.docker.orEmpty().forEach { container ->
+                                            Text("${container.name} · ${container.state}", color = if (container.state == "running") Ink.ok else Ink.secondary)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    PocketField("Custom link name", customName, { customName = it }, placeholder = "TubeHaus")
+                                    Spacer(Modifier.height(8.dp))
+                                    PocketField("Custom link URL", customUrl, { customUrl = it }, placeholder = "http://192.168.4.80:8080")
+                                    Spacer(Modifier.height(8.dp))
+                                    GhostButton("+ Add custom link", {
+                                        if (customUrl.isNotBlank()) {
+                                            vm.addLink(guest, customName.ifBlank { "Custom" }, customUrl.trim())
+                                            customName = ""
+                                            customUrl = ""
+                                        }
+                                    }, Modifier.fillMaxWidth())
+                                    Spacer(Modifier.height(8.dp))
+                                    GhostButton("Open details", { onGuest(guest) }, Modifier.fillMaxWidth())
+                                    if (pending != null) {
+                                        Spacer(Modifier.height(8.dp))
+                                        CircularProgressIndicator(Modifier.size(22.dp), color = Ink.text, strokeWidth = 2.dp)
                                     }
                                 }
                             }
