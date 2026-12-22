@@ -7,6 +7,9 @@ on:
     tags: ["v*"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   android:
     name: CleanPVE Android APK
@@ -43,16 +46,85 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Test and package
-        run: ./gradlew :desktop:test :desktop:packageDmg --no-daemon
-      - name: Name DMG
+        run: ./gradlew :desktop:test :desktop:createDistributable :desktop:packageDmg --no-daemon
+      - name: Name Intel artifacts
         run: |
           dmg="$(find desktop/build/compose/binaries/main/dmg -name '*.dmg' | head -n 1)"
+          app="$(find desktop/build/compose/binaries/main/app -name 'CleanPVE.app' -type d | head -n 1)"
           test -n "$dmg"
+          test -n "$app"
           cp "$dmg" CleanPVE-macos-intel.dmg
+          tar -C "$(dirname "$app")" -czf CleanPVE-macos-intel-app.tar.gz "$(basename "$app")"
       - uses: actions/upload-artifact@v4
         with:
           name: CleanPVE-macos-intel
           path: CleanPVE-macos-intel.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanPVE-macos-intel-app
+          path: CleanPVE-macos-intel-app.tar.gz
+          if-no-files-found: error
+
+  desktop-macos-arm:
+    name: CleanPVE macOS Apple Silicon
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Test and package
+        run: ./gradlew :desktop:test :desktop:createDistributable :desktop:packageDmg --no-daemon
+      - name: Name Apple Silicon artifacts
+        run: |
+          dmg="$(find desktop/build/compose/binaries/main/dmg -name '*.dmg' | head -n 1)"
+          app="$(find desktop/build/compose/binaries/main/app -name 'CleanPVE.app' -type d | head -n 1)"
+          test -n "$dmg"
+          test -n "$app"
+          cp "$dmg" CleanPVE-macos-arm64.dmg
+          tar -C "$(dirname "$app")" -czf CleanPVE-macos-arm64-app.tar.gz "$(basename "$app")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanPVE-macos-arm64
+          path: CleanPVE-macos-arm64.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanPVE-macos-arm64-app
+          path: CleanPVE-macos-arm64-app.tar.gz
+          if-no-files-found: error
+
+  macos-universal:
+    name: CleanPVE macOS Universal
+    needs: [desktop-macos-intel, desktop-macos-arm]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CleanPVE-macos-arm64-app
+          path: incoming/arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: CleanPVE-macos-intel-app
+          path: incoming/x64
+      - name: Assemble universal DMG
+        run: |
+          mkdir -p unpacked/arm64 unpacked/x64
+          tar -xzf incoming/arm64/CleanPVE-macos-arm64-app.tar.gz -C unpacked/arm64
+          tar -xzf incoming/x64/CleanPVE-macos-intel-app.tar.gz -C unpacked/x64
+          chmod +x desktop/packaging/make-universal-macos.sh
+          desktop/packaging/make-universal-macos.sh \
+            unpacked/arm64/CleanPVE.app \
+            unpacked/x64/CleanPVE.app \
+            CleanPVE-macos-universal.dmg
+          test -f CleanPVE-macos-universal.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanPVE-macos-universal
+          path: CleanPVE-macos-universal.dmg
           if-no-files-found: error
 
   desktop-windows:
@@ -82,3 +154,95 @@ jobs:
           name: CleanPVE-windows-x64
           path: dist/CleanPVE-windows-x64.*
           if-no-files-found: error
+
+  desktop-linux:
+    name: CleanPVE Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+      - name: Test and package
+        run: ./gradlew :desktop:test :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable --no-daemon
+      - name: Name Linux packages
+        run: |
+          mkdir -p dist
+          deb="$(find desktop/build/compose/binaries/main/deb -name '*.deb' | head -n 1)"
+          rpm="$(find desktop/build/compose/binaries/main/rpm -name '*.rpm' | head -n 1)"
+          appdir="$(find desktop/build/compose/binaries/main/app -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          test -n "$deb"
+          test -n "$rpm"
+          test -n "$appdir"
+          cp "$deb" dist/CleanPVE-linux-x64.deb
+          cp "$rpm" dist/CleanPVE-linux-x64.rpm
+          tar -C "$(dirname "$appdir")" -czf dist/CleanPVE-linux-x64.tar.gz "$(basename "$appdir")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanPVE-linux-deb
+          path: dist/CleanPVE-linux-x64.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanPVE-linux-rpm
+          path: dist/CleanPVE-linux-x64.rpm
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanPVE-linux-portable
+          path: dist/CleanPVE-linux-x64.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: CleanPVE GitHub Release
+    needs: [android, desktop-windows, macos-universal, desktop-linux]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect release files
+        run: |
+          mkdir -p dist
+          copy_one() {
+            local pattern="$1"
+            local dest="$2"
+            local found
+            found="$(find artifacts -type f -name "$pattern" | head -n 1)"
+            test -n "$found"
+            cp "$found" "dist/$dest"
+          }
+          copy_one 'CleanPVE-android.apk' 'CleanPVE-android.apk'
+          copy_one 'CleanPVE-macos-universal.dmg' 'CleanPVE-macos-universal.dmg'
+          copy_one 'CleanPVE-windows-x64.msi' 'CleanPVE-windows-x64.msi'
+          copy_one 'CleanPVE-linux-x64.deb' 'CleanPVE-linux-x64.deb'
+          copy_one 'CleanPVE-linux-x64.rpm' 'CleanPVE-linux-x64.rpm'
+          copy_one 'CleanPVE-linux-x64.tar.gz' 'CleanPVE-linux-x64.tar.gz'
+          ls -l dist
+          test -s dist/CleanPVE-android.apk
+          test -s dist/CleanPVE-macos-universal.dmg
+          test -s dist/CleanPVE-windows-x64.msi
+          test -s dist/CleanPVE-linux-x64.deb
+          test -s dist/CleanPVE-linux-x64.rpm
+          test -s dist/CleanPVE-linux-x64.tar.gz
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'CleanPVE latest' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          files: |
+            dist/CleanPVE-android.apk
+            dist/CleanPVE-macos-universal.dmg
+            dist/CleanPVE-windows-x64.msi
+            dist/CleanPVE-linux-x64.deb
+            dist/CleanPVE-linux-x64.rpm
+            dist/CleanPVE-linux-x64.tar.gz

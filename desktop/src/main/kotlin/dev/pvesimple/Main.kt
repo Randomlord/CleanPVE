@@ -69,9 +69,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import java.awt.SystemTray
-import java.awt.Toolkit
-import java.awt.TrayIcon
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -139,8 +136,8 @@ private fun PveSimpleApp() {
                 monitor = outcome.state
                 health = outcome.snapshot
                 monitorStore.saveState(outcome.state)
-                outcome.opened.filter { !it.muted }.forEach { notify(it.title, it.detail) }
-                outcome.recovered.filter { !it.muted }.forEach { notify("Recovered: ${it.title}", it.detail) }
+                outcome.opened.filter { !it.muted }.forEach { DesktopAlerts.notify(it.title, it.detail) }
+                outcome.recovered.filter { !it.muted }.forEach { DesktopAlerts.notify("Recovered: ${it.title}", it.detail) }
                 outcome.opened.forEach { alert ->
                     Webhooks.request(config.webhookKind, config.webhookUrl, alert, false)?.let { request ->
                         withContext(Dispatchers.IO) { runCatching { OkHttpClient().newCall(request).execute().close() } }
@@ -155,7 +152,7 @@ private fun PveSimpleApp() {
 
     LaunchedEffect(session) {
         if (session == null) return@LaunchedEffect
-        installTray()
+        DesktopAlerts.installTray()
         while (true) {
             refresh()
             delay(15_000)
@@ -555,25 +552,5 @@ private class DesktopFiles(private val dir: File) {
         secretFile.setReadable(true, true)
         secretFile.setWritable(false, false)
         secretFile.setWritable(true, true)
-    }
-}
-
-private var trayIcon: TrayIcon? = null
-
-private fun installTray() {
-    if (!SystemTray.isSupported() || trayIcon != null) return
-    val image = Toolkit.getDefaultToolkit().createImage(ByteArray(0))
-    val icon = TrayIcon(image, "CleanPVE")
-    icon.isImageAutoSize = true
-    runCatching {
-        SystemTray.getSystemTray().add(icon)
-        trayIcon = icon
-    }
-}
-
-private fun notify(title: String, body: String) {
-    val icon = trayIcon
-    if (icon != null) {
-        icon.displayMessage(title, body, TrayIcon.MessageType.WARNING)
     }
 }
