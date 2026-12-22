@@ -99,7 +99,7 @@ class GuestWidgetProvider : android.appwidget.AppWidgetProvider() {
                 null
             }
             if (guest == null || profileId == null) {
-                views.setTextViewText(R.id.widget_name, "Pocket PVE")
+                views.setTextViewText(R.id.widget_name, "CleanPVE")
                 views.setTextViewText(R.id.widget_meta, "Choose a favorite guest")
                 views.setTextViewText(R.id.widget_status, "")
                 views.setTextViewText(R.id.widget_action, "Open")
@@ -248,7 +248,7 @@ class GuestTileService : TileService() {
         val tile = qsTile ?: return
         val graph = (applicationContext as PocketApp).graph
         val guest = selected(graph)
-        tile.label = guest?.name ?: "Pocket PVE"
+        tile.label = guest?.name ?: "CleanPVE"
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = guest?.status?.replaceFirstChar { it.uppercase() } ?: "Choose a favorite"
         }

@@ -33,7 +33,7 @@ class ApiTest {
             assertNull(request.getHeader("Cookie"))
             assertEquals("/api2/json/version", request.path)
             assertEquals("9.0.10", version.version)
-            assertEquals("PocketPVE/1.0", request.getHeader("User-Agent"))
+            assertEquals("CleanPVE/1.0", request.getHeader("User-Agent"))
         } finally {
             server.shutdown()
         }

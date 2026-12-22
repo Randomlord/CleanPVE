@@ -9,7 +9,7 @@ on:
 
 jobs:
   android:
-    name: Pocket PVE APK
+    name: CleanPVE Android APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,17 +17,24 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
       - name: Test and assemble
         run: ./gradlew :core:test :app:assembleDebug --no-daemon
+      - name: Name APK
+        run: |
+          apk="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
+          test -n "$apk"
+          cp "$apk" CleanPVE-android.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: pocket-pve-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: CleanPVE-android
+          path: CleanPVE-android.apk
           if-no-files-found: error
 
   desktop-macos-intel:
-    name: PVE Simple macOS Intel
+    name: CleanPVE macOS Intel
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -37,14 +44,19 @@ jobs:
           java-version: "21"
       - name: Test and package
         run: ./gradlew :desktop:test :desktop:packageDmg --no-daemon
+      - name: Name DMG
+        run: |
+          dmg="$(find desktop/build/compose/binaries/main/dmg -name '*.dmg' | head -n 1)"
+          test -n "$dmg"
+          cp "$dmg" CleanPVE-macos-intel.dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: pve-simple-macos-x86_64
-          path: desktop/build/compose/binaries/main/dmg/*.dmg
+          name: CleanPVE-macos-intel
+          path: CleanPVE-macos-intel.dmg
           if-no-files-found: error
 
   desktop-windows:
-    name: PVE Simple Windows x64
+    name: CleanPVE Windows x64
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,10 +67,18 @@ jobs:
       - name: Test and package
         shell: cmd
         run: gradlew.bat :desktop:test :desktop:packageMsi :desktop:packageExe --no-daemon
+      - name: Name Windows packages
+        shell: bash
+        run: |
+          mkdir -p dist
+          msi="$(find desktop/build/compose/binaries/main/msi -name '*.msi' | head -n 1)"
+          exe="$(find desktop/build/compose/binaries/main/exe -name '*.exe' | head -n 1)"
+          test -n "$msi"
+          test -n "$exe"
+          cp "$msi" dist/CleanPVE-windows-x64.msi
+          cp "$exe" dist/CleanPVE-windows-x64.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: pve-simple-windows-x64
-          path: |
-            desktop/build/compose/binaries/main/msi/*.msi
-            desktop/build/compose/binaries/main/exe/*.exe
+          name: CleanPVE-windows-x64
+          path: dist/CleanPVE-windows-x64.*
           if-no-files-found: error

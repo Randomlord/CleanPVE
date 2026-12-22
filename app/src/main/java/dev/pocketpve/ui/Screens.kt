@@ -265,7 +265,7 @@ fun ConnectScreen(profileId: String?, onBack: () -> Unit, onConnected: () -> Uni
         PocketDialog(onDismiss = vm::dismissPin) {
             Text("Trust this certificate?", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, color = Ink.text)
             Spacer(Modifier.height(8.dp))
-            Text("Proxmox uses its own certificate. Pocket PVE will not connect until you pin this fingerprint or import the cluster CA. Compare it with the node:", color = Ink.secondary)
+            Text("Proxmox uses its own certificate. CleanPVE will not connect until you pin this fingerprint or import the cluster CA. Compare it with the node:", color = Ink.secondary)
             Spacer(Modifier.height(10.dp))
             Text(pin.subject, color = Ink.text)
             Text(pin.fingerprint, color = Ink.text, fontFamily = Mono, modifier = Modifier.padding(top = 8.dp))

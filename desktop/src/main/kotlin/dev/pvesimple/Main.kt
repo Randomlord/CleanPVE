@@ -104,7 +104,7 @@ private class DesktopSession(
 
 fun main() = application {
     val state = rememberWindowState(width = 1280.dp, height = 840.dp)
-    Window(onCloseRequest = ::exitApplication, title = "PVE Simple", state = state) {
+    Window(onCloseRequest = ::exitApplication, title = "CleanPVE", state = state) {
         MaterialTheme(
             colorScheme = darkColorScheme(background = Bg, surface = Surface, primary = TextMain, onPrimary = Bg, onBackground = TextMain, onSurface = TextMain),
         ) {
@@ -115,7 +115,7 @@ fun main() = application {
 
 @Composable
 private fun PveSimpleApp() {
-    val dir = remember { File(System.getProperty("user.home"), ".pve-simple").apply { mkdirs() } }
+    val dir = remember { File(System.getProperty("user.home"), ".cleanpve").apply { mkdirs() } }
     val store = remember { DesktopFiles(dir) }
     val monitorStore = remember { FileMonitorStore(File(dir, "monitor")) }
     var session by remember { mutableStateOf<DesktopSession?>(null) }
@@ -169,7 +169,7 @@ private fun PveSimpleApp() {
 
     Row(Modifier.fillMaxSize().background(Bg)) {
         Column(Modifier.width(220.dp).fillMaxHeight().background(Surface).padding(16.dp)) {
-            Text("PVE Simple", color = TextMain, fontSize = 20.sp)
+            Text("CleanPVE", color = TextMain, fontSize = 20.sp)
             Text(session!!.profile.host, color = Muted, fontSize = 12.sp)
             Spacer(Modifier.height(18.dp))
             listOf("Overview", "Guests", "Alerts", "Services", "Storage", "Settings").forEach { item ->
@@ -284,7 +284,7 @@ private fun ConnectPane(store: DesktopFiles, onReady: (DesktopSession) -> Unit) 
     }
 
     Column(Modifier.fillMaxSize().background(Bg).padding(48.dp), verticalArrangement = Arrangement.Center) {
-        Text("PVE Simple", color = TextMain, fontSize = 32.sp)
+        Text("CleanPVE", color = TextMain, fontSize = 32.sp)
         Text("Connect to a Proxmox node. The certificate is pinned before any secret is sent.", color = Muted)
         Spacer(Modifier.height(20.dp))
         Field("Host", host) { host = it }
@@ -506,8 +506,8 @@ private fun SettingsPane(profile: DesktopProfile, config: MonitorConfig, onConfi
         onConfig(config.copy(dockerUrl = docker.trim(), webhookUrl = webhook.trim(), backupStaleDays = days.toIntOrNull() ?: 7))
     }
     Spacer(Modifier.height(12.dp))
-    Text("The console stays in Pocket PVE. This desktop app covers cluster control, graphs, disks, services, and alerts.", color = Muted)
-    Text("Secrets are stored in ~/.pve-simple, readable only by your user account.", color = Muted)
+    Text("The console stays in the CleanPVE Android app. This desktop app covers cluster control, graphs, disks, services, and alerts.", color = Muted)
+    Text("Secrets are stored in ~/.cleanpve, readable only by your user account.", color = Muted)
 }
 
 @Composable
@@ -563,7 +563,7 @@ private var trayIcon: TrayIcon? = null
 private fun installTray() {
     if (!SystemTray.isSupported() || trayIcon != null) return
     val image = Toolkit.getDefaultToolkit().createImage(ByteArray(0))
-    val icon = TrayIcon(image, "PVE Simple")
+    val icon = TrayIcon(image, "CleanPVE")
     icon.isImageAutoSize = true
     runCatching {
         SystemTray.getSystemTray().add(icon)

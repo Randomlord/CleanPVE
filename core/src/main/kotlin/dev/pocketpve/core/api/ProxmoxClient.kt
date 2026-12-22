@@ -287,7 +287,7 @@ class ProxmoxClient(
     }
 
     companion object {
-        const val USER_AGENT = "PocketPVE/1.0"
+        const val USER_AGENT = "CleanPVE/1.0"
 
         internal suspend fun execute(client: OkHttpClient, request: Request): Response =
             suspendCancellableCoroutine { continuation ->

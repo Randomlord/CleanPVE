@@ -37,15 +37,15 @@ compose.desktop {
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,
             )
-            packageName = "PVE Simple"
+            packageName = "CleanPVE"
             packageVersion = "1.1.0"
-            description = "Proxmox cluster monitor and control"
-            vendor = "PVE Simple"
+            description = "Clean Proxmox VE cluster manager, monitor, and alerts"
+            vendor = "CleanPVE"
             macOS {
-                bundleID = "dev.pvesimple.app"
+                bundleID = "dev.cleanpve.app"
             }
             windows {
-                menuGroup = "PVE Simple"
+                menuGroup = "CleanPVE"
                 upgradeUuid = "8f3c2a10-6b44-4d2e-9c1a-7e5b0d4a91c2"
             }
         }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Pocket PVE</string>
+    <string name="app_name">CleanPVE</string>
     <string name="widget_name">Guest power</string>
     <string name="widget_description">Start or shut down a favorite Proxmox guest.</string>
-    <string name="tile_name">Pocket PVE</string>
+    <string name="tile_name">CleanPVE</string>
 </resources>

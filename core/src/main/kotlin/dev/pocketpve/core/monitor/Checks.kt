@@ -47,7 +47,7 @@ object UptimeChecker {
 
     private fun checkHttp(monitor: ServiceMonitor, started: Long, now: Long): CheckSample {
         val client = if (monitor.insecureTls) loose else strict
-        val request = Request.Builder().url(monitor.target).get().header("User-Agent", "PocketPVE-Monitor/1.1").build()
+        val request = Request.Builder().url(monitor.target).get().header("User-Agent", "CleanPVE-Monitor/1.1").build()
         client.newCall(request).execute().use { response ->
             val ok = if (monitor.expectedStatus > 0) {
                 response.code == monitor.expectedStatus

@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "pocket-pve"
+rootProject.name = "CleanPVE"
 include(":core")
 include(":app")
 include(":desktop")

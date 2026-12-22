@@ -517,7 +517,7 @@ fun SettingsScreen(onServers: () -> Unit, onAdd: () -> Unit, onNodes: () -> Unit
             }
             Spacer(Modifier.height(12.dp))
             if (session?.primary is ProxmoxAuth.Token) {
-                NoteCard("Console websockets sometimes reject API tokens. If the console fails, Pocket PVE asks for a password and uses that ticket only for the console.", Tone.Neutral)
+                NoteCard("Console websockets sometimes reject API tokens. If the console fails, CleanPVE asks for a password and uses that ticket only for the console.", Tone.Neutral)
                 Spacer(Modifier.height(12.dp))
             }
             SectionLabel("Quick Settings and widget")
@@ -554,7 +554,7 @@ fun SettingsScreen(onServers: () -> Unit, onAdd: () -> Unit, onNodes: () -> Unit
             GhostButton("Forget this server", { forget = true }, Modifier.fillMaxWidth(), Ink.danger)
         }
         Spacer(Modifier.height(20.dp))
-        Text("Pocket PVE 1.0", color = Ink.tertiary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+        Text("CleanPVE 1.0", color = Ink.tertiary, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
     }
     if (forget && profile != null) {
         ConfirmDialog(

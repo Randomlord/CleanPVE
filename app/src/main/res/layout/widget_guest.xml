@@ -11,7 +11,7 @@
         android:id="@+id/widget_name"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Pocket PVE"
+        android:text="CleanPVE"
         android:textColor="#F3F3F3"
         android:textSize="16sp"
         android:textStyle="bold" />

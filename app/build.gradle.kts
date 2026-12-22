@@ -11,6 +11,10 @@ kotlin {
     }
 }
 
+base {
+    archivesName.set("CleanPVE")
+}
+
 android {
     namespace = "dev.pocketpve"
     compileSdk = 35

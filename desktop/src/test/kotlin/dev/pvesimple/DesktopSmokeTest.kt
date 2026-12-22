@@ -11,7 +11,7 @@ import java.nio.file.Files
 class DesktopSmokeTest {
     @Test
     fun sharedMonitorStoreRoundTrip() {
-        val dir = Files.createTempDirectory("pve-simple").toFile()
+        val dir = Files.createTempDirectory("cleanpve").toFile()
         val store = FileMonitorStore(dir)
         val config = MonitorConfig(backupStaleDays = 9, webhookKind = "ntfy", webhookUrl = "https://ntfy.sh/example")
         store.saveConfig(config)

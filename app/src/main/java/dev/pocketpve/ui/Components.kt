@@ -63,7 +63,7 @@ fun Wordmark() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         ClusterMark(Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("Pocket PVE", style = MaterialTheme.typography.titleMedium, color = Ink.text)
+        Text("CleanPVE", style = MaterialTheme.typography.titleMedium, color = Ink.text)
     }
 }
 
