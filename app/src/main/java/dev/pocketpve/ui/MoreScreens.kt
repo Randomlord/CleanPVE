@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -104,7 +107,7 @@ fun GuestScreen(kind: String, node: String, vmid: Int, onBack: () -> Unit, onCon
     val guest = state.guest
     val actions = guest?.let { availableActions(it) }.orEmpty()
     val favorite = session?.profile?.favorites?.contains("$kind:$node:$vmid") == true
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().fullScreenSafeInsets()) {
         PullToRefreshBox(state.refreshing, vm::pull, Modifier.fillMaxSize()) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
@@ -278,7 +281,15 @@ fun GuestScreen(kind: String, node: String, vmid: Int, onBack: () -> Unit, onCon
     }
     state.log?.let { log ->
         ModalBottomSheet(onDismissRequest = vm::dismissLog, containerColor = Ink.surface) {
-            Text(log, color = Ink.text, fontFamily = Mono, modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()))
+            Text(
+                log,
+                color = Ink.text,
+                fontFamily = Mono,
+                modifier = Modifier
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+            )
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -327,7 +338,7 @@ fun NodesScreen(onNode: (String) -> Unit) {
     val vm = graphModel { NodesViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     AutoRefresh(vm::start, vm::stop)
-    PullToRefreshBox(state.refreshing, vm::pull, Modifier.fillMaxSize()) {
+    PullToRefreshBox(state.refreshing, vm::pull, Modifier.fillMaxSize().fullScreenSafeInsets()) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text("Nodes", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)
@@ -369,7 +380,7 @@ fun NodeDetailScreen(node: String, onBack: () -> Unit, onShell: (String) -> Unit
     AutoRefresh(vm::start, vm::stop)
     LaunchedEffect(vm) { vm.events.collect { snack.showSnackbar(it) } }
     val status = state.status
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().fullScreenSafeInsets()) {
         PullToRefreshBox(state.refreshing, vm::pull, Modifier.fillMaxSize()) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
@@ -460,7 +471,7 @@ fun TasksScreen() {
         val q = state.query.trim().lowercase()
         q.isEmpty() || listOf(task.type, task.id.orEmpty(), task.node, task.user.orEmpty(), task.status.orEmpty()).any { it.lowercase().contains(q) }
     }
-    PullToRefreshBox(state.refreshing, vm::pull, Modifier.fillMaxSize()) {
+    PullToRefreshBox(state.refreshing, vm::pull, Modifier.fillMaxSize().fullScreenSafeInsets()) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text("Tasks", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)
@@ -486,8 +497,10 @@ fun TasksScreen() {
     val logTitle = state.logTitle
     if (logTitle != null) {
         ModalBottomSheet(onDismissRequest = vm::closeLog, containerColor = Ink.surface) {
-            Text(logTitle, color = Ink.text, modifier = Modifier.padding(horizontal = 16.dp))
-            Text(state.log.orEmpty(), color = Ink.secondary, fontFamily = Mono, modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()).height(360.dp))
+            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                Text(logTitle, color = Ink.text, modifier = Modifier.padding(horizontal = 16.dp))
+                Text(state.log.orEmpty(), color = Ink.secondary, fontFamily = Mono, modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()).height(360.dp))
+            }
         }
     }
 }
@@ -705,7 +718,7 @@ fun ConsoleScreen(kind: String, node: String, vmid: Int, mode: String, onBack: (
     var web by remember { mutableStateOf<WebView?>(null) }
     val context = LocalContext.current
     fun js(script: String) { web?.evaluateJavascript(script, null) }
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().fullScreenSafeInsets()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
             IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Back", tint = Ink.text) }
             Column(Modifier.weight(1f)) {
@@ -738,7 +751,6 @@ fun ConsoleScreen(kind: String, node: String, vmid: Int, mode: String, onBack: (
         Row(
             Modifier
                 .horizontalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
