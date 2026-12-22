@@ -1,1 +1,155 @@
 # CleanPVE
+
+**CleanPVE** is a clean Proxmox VE cluster manager, health monitor, and alerting suite for Android and desktop (Intel macOS and Windows). It is one product with two clients: a phone app and a desktop app that share the same API client, certificate pinning, and monitoring engine.
+
+Source: [Randomlord/CleanPVE](https://github.com/Randomlord/CleanPVE)
+
+- **Android client.** Near-black, flat, built for a phone. Guests, alerts, services, disks, consoles, a home-screen widget, and a Quick Settings tile.
+- **Desktop client.** Same dark layout for 64-bit Intel macOS and 64-bit Windows, with a sidebar for overview, guests, alerts, services, storage, and settings.
+
+Both talk to `https://<host>:8006/api2/json`. Point them at any node. That node proxies the others, so one connection covers `pve`, `pve2`, and `pve3` while that node is up. If a Tailscale subnet router advertises `192.168.4.0/22`, use the LAN address, for example `192.168.4.41`.
+
+## CleanPVE on Android
+
+Sideload the debug APK:
+
+```bash
+adb install -r CleanPVE-android.apk
+```
+
+Allow installs from the file manager if you copy the APK onto the phone. Android 8 or newer. A reinstall signed with a different key requires uninstalling first, which removes saved secrets.
+
+The bottom bar is Guests, Alerts, Services, Disks, and Settings. Nodes and the cluster task log are under Settings. Start a stopped guest with one tap. Shutdown, reboot, and suspend ask first. Force stop asks you to type the guest name. A guest page has hour, day, and week graphs, config, snapshots, and task logs. Consoles use bundled noVNC for VMs and xterm.js for containers and nodes.
+
+A home-screen widget and a Quick Settings tile start a favorite guest immediately and ask before shutting it down. Pick that guest in Settings.
+
+## CleanPVE on the desktop
+
+Requirements: a 64-bit Intel Mac or 64-bit Windows, and Java if you run from source. The packaged app bundles its own runtime.
+
+From a checkout:
+
+```bash
+./gradlew :desktop:run
+```
+
+On Windows use `gradlew.bat :desktop:run`.
+
+Packaged builds:
+
+```bash
+# Intel Mac, on that Mac
+./gradlew :desktop:packageDmg
+
+# Windows
+gradlew.bat :desktop:packageMsi :desktop:packageExe
+```
+
+Outputs land under `desktop/build/compose/binaries/main/` as `CleanPVE` packages.
+
+The sidebar is Overview, Guests, Alerts, Services, Storage, and Settings. Guests can be started, shut down, rebooted, stopped, suspended, and resumed. Destructive actions ask first, and force stop asks you to type the guest name. The console stays in the Android client.
+
+Desktop secrets are stored in `~/.cleanpve`, with the secret file readable only by your user. That is not the Android Keystore. The certificate is still pinned before the secret is sent.
+
+## API token
+
+A token is the recommended login. On any node, as root:
+
+```bash
+pveum role add CleanPVE -privs "VM.Audit,VM.PowerMgmt,VM.Console,VM.Snapshot,VM.Snapshot.Rollback,Sys.Audit,Sys.Console,Sys.Syslog,Datastore.Audit,Pool.Audit"
+
+pveum user add cleanpve@pam --comment "CleanPVE"
+# Optional, only if you want the console password fallback:
+# pveum passwd cleanpve@pam
+
+pveum user token add cleanpve@pam mobile --privsep 1 --comment "Pixel"
+# The secret is shown once.
+
+pveum acl modify / -token 'cleanpve@pam!mobile' -role CleanPVE
+```
+
+The token id looks like `cleanpve@pam!mobile`. `privsep 1` means the token only has the privileges granted to the token.
+
+| Privilege | Used for |
+| --- | --- |
+| `VM.Audit` | Guests, status, config |
+| `VM.PowerMgmt` | Start, shutdown, stop, reboot, suspend, resume |
+| `VM.Console` | VNC and terminals |
+| `VM.Snapshot`, `VM.Snapshot.Rollback` | Snapshots |
+| `Sys.Audit` | Node stats, disks, SMART, ZFS, tasks |
+| `Sys.Syslog` | Task logs |
+| `Sys.Console` | Node shell |
+| `Datastore.Audit` | Storage and backup listings |
+| `Pool.Audit` | Pool names |
+
+Disk, SMART, ZFS, and backup checks need `Sys.Audit` and `Datastore.Audit`. Without them the Disks screen shows the permission error and the rest of the app still works.
+
+Node reboot and shutdown need `Sys.PowerMgmt`, which is not in the role above:
+
+```bash
+pveum role add CleanPVE-NodePower -privs "Sys.PowerMgmt"
+pveum acl modify / -token 'cleanpve@pam!mobile' -role CleanPVE-NodePower
+```
+
+Password login is also supported, including TOTP. Recovery codes go in the same field. WebAuthn-only accounts are not supported.
+
+## Certificates
+
+Proxmox uses its own certificate. Neither client trusts it silently.
+
+On first connect the app shows the SHA-256 fingerprint. Compare it with the node:
+
+```bash
+openssl x509 -in /etc/pve/local/pve-ssl.pem -noout -fingerprint -sha256
+```
+
+Each node has its own leaf certificate, signed by `/etc/pve/pve-root-ca.pem`. Pinning the leaf of the node you connect to is enough. Importing the cluster CA trusts every node. After a pin or a successful CA check, a hostname mismatch is allowed, because the default certificate names the node (`pve`) and you usually connect by IP.
+
+## Alerts and service monitors
+
+The shared monitor polls nodes, guests, disks, ZFS, backups, optional service checks, and an optional Docker URL.
+
+Default rules:
+
+- Node or guest CPU or memory at or above 90%, node swap at or above 50%, disk at or above 85%
+- A guest that was running and is now stopped, unless a successful shutdown or stop task just finished
+- Failed Proxmox tasks from the last day
+- SMART health other than PASSED, reallocated/pending/uncorrectable sectors above 0, and wear remaining at or below 10%
+- ZFS pool health other than ONLINE, or pool capacity at or above 85%
+- A guest with no backup, or a newest backup older than 7 days (configurable)
+- A service check that goes down, and a container reported unhealthy
+
+Alerts can be acknowledged, snoozed for an hour, or muted. Rules can be disabled or muted. History keeps the last 200 resolved alerts.
+
+The Android client posts a notification when an alert opens or recovers, and can poll every 15 minutes in the background when that option is on. The desktop client uses a system tray message while the app is running.
+
+Optional webhooks: ntfy (the URL is the topic URL), Discord, or a generic JSON POST with `title`, `body`, `severity`, `alertId`, and `recovered`.
+
+Services are HTTP or TCP checks. Presets cover Emby, Sonarr, Radarr, Prowlarr, Seerr, Deluge, TubeHaus, Vault Finance, Pi-hole, AMP, and Home Assistant. Set the host, then add the preset. Each check keeps recent up/down history and latency. A self-signed service certificate is rejected unless you turn on the per-monitor insecure option. Leave that off for public HTTPS.
+
+Docker health is hidden until you set a URL in Services (Android) or Settings (desktop). The URL may return the Docker Engine `/containers/json` array, or JSON with a `containers` array of `{name, state, status, health}`. An optional bearer token is sent when configured.
+
+## Console limits
+
+Creating a VNC or terminal proxy works with a token that has `VM.Console`. The websocket upgrade sometimes still returns 401, because Proxmox expects a login ticket there. The Android client explains that and asks for the password, and TOTP if required. That ticket is used only for the console.
+
+A VM with `vga: none` or `vga: serial0` has no VNC display. GPU passthrough guests, including a Bazzite VM, are often in this state. The console says so. Use the guest's own remote desktop, or the serial terminal if the VM has a serial socket.
+
+## Build and test
+
+Android SDK 35 and JDK 17 or 21:
+
+```bash
+echo "sdk.dir=$ANDROID_HOME" > local.properties
+./gradlew :core:test :desktop:test :app:assembleDebug :desktop:compileKotlin
+```
+
+The APK is `app/build/outputs/apk/debug/CleanPVE-debug.apk`.
+
+GitHub Actions workflow `.github/workflows/build.yml` runs on push, pull request, tag, and manual dispatch. It builds `CleanPVE-android.apk` on Ubuntu, `CleanPVE-macos-intel.dmg` on `macos-15-intel`, and `CleanPVE-windows-x64.msi` / `CleanPVE-windows-x64.exe` on `windows-latest`, then uploads those artifacts.
+
+## Repository
+
+The project lives at [https://github.com/Randomlord/CleanPVE](https://github.com/Randomlord/CleanPVE). Push the branch you want Actions to run on. The workflow starts after that push. macOS Intel jobs need the `macos-15-intel` runner, which GitHub provides through August 2027.
+
+Console assets are noVNC 1.6.0 (MPL-2.0) and xterm.js 5.5.0 with the fit addon (MIT). License texts are in `third_party/`.

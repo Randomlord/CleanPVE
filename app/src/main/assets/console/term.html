@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<link rel="stylesheet" href="/xterm.css" />
+<style>
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("/jetbrains.ttf") format("truetype");
+    font-weight: 100 800;
+  }
+  html, body, #term { margin: 0; height: 100%; background: #0A0A0A; }
+  #term { padding: 8px; box-sizing: border-box; }
+  #status {
+    position: absolute; left: 8px; bottom: 6px; color: #8A8A8A;
+    font: 12px/1.4 sans-serif; pointer-events: none;
+  }
+  #keys { position: absolute; opacity: 0; height: 1px; width: 1px; border: 0; padding: 0; }
+</style>
+</head>
+<body>
+<div id="term"></div>
+<div id="status">Connecting…</div>
+<input id="keys" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+<script src="/xterm.js"></script>
+<script>
+(function () {
+  var status = document.getElementById('status');
+  var user = '';
+  var ticket = '';
+  try {
+    user = ConsoleBridge.termUser();
+    ticket = ConsoleBridge.termTicket();
+  } catch (e) {}
+  var term = new window.Terminal({
+    cursorBlink: true,
+    fontSize: 13,
+    fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+    theme: {
+      background: '#0A0A0A',
+      foreground: '#F3F3F3',
+      cursor: '#F3F3F3',
+      selectionBackground: '#2A2A2A',
+      black: '#1A1A1A',
+      red: '#F07178',
+      green: '#8FDBB0',
+      yellow: '#E6C37A',
+      blue: '#8AB4FF',
+      magenta: '#D2A8FF',
+      cyan: '#9BB0C9',
+      white: '#F3F3F3',
+      brightBlack: '#8A8A8A'
+    }
+  });
+  var fit = new window.FitAddon();
+  term.loadAddon(fit);
+  term.open(document.getElementById('term'));
+  fit.fit();
+  var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+  var ws = new WebSocket(url);
+  ws.binaryType = 'arraybuffer';
+  var authed = false;
+  var stickyCtrl = false;
+  var stickyAlt = false;
+  var encoder = new TextEncoder();
+  var decoder = new TextDecoder();
+
+  function bytes(text) { return encoder.encode(text); }
+  function sendRaw(text) {
+    if (ws.readyState !== 1) return;
+    ws.send(bytes(text));
+  }
+  function sendData(text) {
+    sendRaw('0:' + bytes(text).length + ':' + text);
+  }
+  function sendResize() {
+    fit.fit();
+    sendRaw('1:' + term.cols + ':' + term.rows + ':');
+  }
+
+  ws.onopen = function () {
+    status.textContent = '';
+    ws.send(bytes(user + ':' + ticket + '\n'));
+  };
+  ws.onclose = function () { status.textContent = 'Disconnected'; };
+  ws.onerror = function () { status.textContent = 'Connection failed'; };
+  ws.onmessage = function (ev) {
+    var text = typeof ev.data === 'string' ? ev.data : decoder.decode(ev.data);
+    if (!authed) {
+      if (text.indexOf('OK') === 0) {
+        authed = true;
+        var rest = text.slice(2);
+        if (rest) term.write(rest);
+        sendResize();
+        return;
+      }
+    }
+    term.write(text);
+  };
+  term.onData(function (data) {
+    var out = data;
+    if (stickyCtrl) {
+      out = '';
+      for (var ch of data) {
+        var code = ch.codePointAt(0);
+        if (code >= 97 && code <= 122) out += String.fromCharCode(code - 96);
+        else if (code >= 65 && code <= 90) out += String.fromCharCode(code - 64);
+        else out += ch;
+      }
+    }
+    if (stickyAlt) out = '\u001b' + out;
+    sendData(out);
+  });
+  window.addEventListener('resize', sendResize);
+  setInterval(function () { sendRaw('2'); }, 30000);
+  window.pve = {
+    setCtrl: function (on) { stickyCtrl = !!on; },
+    setAlt: function (on) { stickyAlt = !!on; },
+    esc: function () { sendData('\u001b'); },
+    tab: function () { sendData('\t'); },
+    cad: function () { sendData('\u001b[3;7~'); },
+    up: function () { sendData('\u001b[A'); },
+    down: function () { sendData('\u001b[B'); },
+    right: function () { sendData('\u001b[C'); },
+    left: function () { sendData('\u001b[D'); },
+    ctrlC: function () { sendData('\u0003'); },
+    focusKeys: function () { document.getElementById('keys').focus(); }
+  };
+  var input = document.getElementById('keys');
+  input.addEventListener('beforeinput', function (e) {
+    if (e.inputType === 'insertText' && e.data) {
+      e.preventDefault();
+      term.input(e.data, true);
+    } else if (e.inputType === 'deleteContentBackward') {
+      e.preventDefault();
+      term.input('\u007f', true);
+    } else if (e.inputType === 'insertLineBreak') {
+      e.preventDefault();
+      term.input('\r', true);
+    }
+  });
+})();
+</script>
+</body>
+</html>
