@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,7 +56,7 @@ fun AlertsScreen(onTasks: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { refresh() }
-    PullToRefreshBox(refreshing, ::refresh, Modifier.fillMaxSize()) {
+    PullToRefreshBox(refreshing, ::refresh, Modifier.fillMaxSize().imePadding()) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text("Alerts", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)
@@ -160,7 +161,7 @@ fun ServicesScreen() {
         }
     }
     LaunchedEffect(Unit) { refresh() }
-    PullToRefreshBox(refreshing, ::refresh, Modifier.fillMaxSize()) {
+    PullToRefreshBox(refreshing, ::refresh, Modifier.fillMaxSize().imePadding()) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text("Services", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)

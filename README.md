@@ -111,10 +111,11 @@ pveum user add cleanpve@pam --comment "CleanPVE"
 pveum user token add cleanpve@pam mobile --privsep 1 --comment "Pixel"
 # The secret is shown once.
 
+pveum acl modify / -user cleanpve@pam -role CleanPVE
 pveum acl modify / -token 'cleanpve@pam!mobile' -role CleanPVE
 ```
 
-The token id looks like `cleanpve@pam!mobile`. `privsep 1` means the token only has the privileges granted to the token.
+The token id looks like `cleanpve@pam!mobile`. `privsep 1` means Proxmox intersects the user ACL with the token ACL, so `cleanpve@pam` needs the same role. Without that user grant, the token fails the permission check on first connect.
 
 | Privilege | Used for |
 | --- | --- |
@@ -134,6 +135,7 @@ Node reboot and shutdown need `Sys.PowerMgmt`, which is not in the role above:
 
 ```bash
 pveum role add CleanPVE-NodePower -privs "Sys.PowerMgmt"
+pveum acl modify / -user cleanpve@pam -role CleanPVE-NodePower
 pveum acl modify / -token 'cleanpve@pam!mobile' -role CleanPVE-NodePower
 ```
 

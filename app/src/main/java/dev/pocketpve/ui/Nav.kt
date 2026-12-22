@@ -4,7 +4,10 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Memory
@@ -192,6 +195,7 @@ private fun MainShell(parent: NavHostController) {
     }
     Scaffold(
         containerColor = Ink.bg,
+        contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             NavigationBar(containerColor = Ink.bg, tonalElevation = 0.dp) {
                 tabs.forEach { tab ->
@@ -218,7 +222,11 @@ private fun MainShell(parent: NavHostController) {
             }
         },
     ) { padding ->
-        NavHost(tabsNav, startDestination = "guests", modifier = Modifier.padding(padding)) {
+        NavHost(
+            tabsNav,
+            startDestination = "guests",
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+        ) {
             composable("guests") {
                 DashboardScreen(
                     onGuest = { guest -> parent.navigate("guest/${guest.kind.api}/${guest.node}/${guest.vmid}") },

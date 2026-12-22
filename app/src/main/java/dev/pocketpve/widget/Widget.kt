@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import dev.pocketpve.applyCleanPveEdgeToEdge
+import dev.pocketpve.ui.fullScreenSafeInsets
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import dev.pocketpve.MainActivity
@@ -155,6 +159,7 @@ class GuestWidgetProvider : android.appwidget.AppWidgetProvider() {
 class WidgetConfigActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        applyCleanPveEdgeToEdge()
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             finish()
@@ -185,7 +190,7 @@ private fun Picker(graph: dev.pocketpve.data.AppGraph, widgetId: Int, onPick: (S
     val options = graph.profiles.list().flatMap { profile ->
         graph.cache.load(profile.id).filter { it.id in profile.favorites }.map { profile to it }
     }
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
+    Column(Modifier.fillMaxSize().fullScreenSafeInsets().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Choose a guest", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall, color = Ink.text)
         Text("Star a guest in the app first. The widget can start it in one tap, and asks before shutting it down.", color = Ink.secondary, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
         if (options.isEmpty()) {
@@ -204,6 +209,7 @@ private fun Picker(graph: dev.pocketpve.data.AppGraph, widgetId: Int, onPick: (S
 class ConfirmPowerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        applyCleanPveEdgeToEdge()
         val profileId = intent.getStringExtra("profileId") ?: return finish()
         val guestId = intent.getStringExtra("guestId") ?: return finish()
         val name = intent.getStringExtra("name") ?: "guest"
@@ -211,8 +217,8 @@ class ConfirmPowerActivity : ComponentActivity() {
         setContent {
             PocketTheme {
                 Surface(Modifier.fillMaxSize(), color = Ink.bg.copy(alpha = 0.92f)) {
-                    Column(Modifier.padding(24.dp)) {
-                        Spacer(Modifier.height(80.dp))
+                    Column(Modifier.fullScreenSafeInsets().padding(24.dp)) {
+                        Spacer(Modifier.height(56.dp))
                         Text("Shut down $name?", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall, color = Ink.text)
                         Text("This sends an ACPI shutdown. Force stop stays inside the app, behind a second confirmation.", color = Ink.secondary, modifier = Modifier.padding(top = 8.dp, bottom = 20.dp))
                         PrimaryButton("Shut down", {

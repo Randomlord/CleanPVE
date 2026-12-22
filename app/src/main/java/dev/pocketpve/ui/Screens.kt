@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -123,7 +124,7 @@ fun BootScreen(onReady: () -> Unit, onServers: () -> Unit) {
             }
         }
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().fullScreenSafeInsets(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Wordmark()
             Spacer(Modifier.height(18.dp))
@@ -140,7 +141,7 @@ fun ServersScreen(onAdd: () -> Unit, onOpen: (String) -> Unit, onConnected: () -
     var profiles by remember { mutableStateOf(graph.profiles.list()) }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 20.dp)) {
+    Column(Modifier.fillMaxSize().fullScreenSafeInsets().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 20.dp)) {
         Text("Servers", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = Ink.text)
         Text("Each profile is one Proxmox endpoint. The cluster API on any node can see the others.", color = Ink.secondary, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
         banner?.let {
@@ -210,7 +211,7 @@ fun ConnectScreen(profileId: String?, onBack: () -> Unit, onConnected: () -> Uni
             vm.edit { it.copy(caPem = text, error = null) }
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().fullScreenSafeInsets().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Back", tint = Ink.text) }
             Text(if (profileId == null) "Add server" else "Server", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, color = Ink.text)
@@ -229,7 +230,7 @@ fun ConnectScreen(profileId: String?, onBack: () -> Unit, onConnected: () -> Uni
         )
         Spacer(Modifier.height(16.dp))
         if (state.mode == "token") {
-            PocketField("Token ID", state.identity, { vm.edit { s -> s.copy(identity = it) } }, placeholder = "pocket@pam!mobile")
+            PocketField("Token ID", state.identity, { vm.edit { s -> s.copy(identity = it) } }, placeholder = "cleanpve@pam!app")
             Spacer(Modifier.height(12.dp))
             PocketField("Secret", state.secret, { vm.edit { s -> s.copy(secret = it) } }, secret = true, placeholder = if (profileId == null) "Shown once when the token is created" else "Leave blank to keep the saved secret")
         } else {
@@ -299,7 +300,7 @@ fun DashboardScreen(onGuest: (Guest) -> Unit, onNode: (String) -> Unit) {
     val shown = remember(state.guests, favorites, state.query, state.filter, state.sort) {
         arrangeGuests(state.guests, favorites, state.query, state.filter, state.sort)
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().imePadding()) {
         PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = vm::pull, modifier = Modifier.fillMaxSize()) {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
